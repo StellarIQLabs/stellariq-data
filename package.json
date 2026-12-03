@@ -18,12 +18,14 @@
     "node": ">=20"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@types/node": "^22.20.2",
     "eslint": "^10.10.0",
     "prettier": "^3.9.6",
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@stellar/stellar-base": "15.0.0",
     "debug": "^4.4.3",
     "drizzle-orm": "^0.45.2",
     "ioredis": "^6.0.0",

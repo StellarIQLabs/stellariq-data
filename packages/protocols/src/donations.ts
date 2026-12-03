@@ -28,6 +28,7 @@ export interface DonationRecord {
   amount: string;
   raisedAfter: string;
   ledger: number;
+  ledgerClosedAt: string | null;
   txHash: string;
 }
 
@@ -112,6 +113,7 @@ export class DonationsDecoder {
               amount: intString(field(data, "amount"), "amount"),
               raisedAfter: intString(field(data, "raised"), "raised"),
               ledger: event.ledger,
+              ledgerClosedAt: event.ledgerClosedAt ?? null,
               txHash: event.txHash,
             },
           };

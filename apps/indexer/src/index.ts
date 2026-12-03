@@ -1,24 +1,44 @@
-// @stellariq/indexer entrypoint: streams ledgers + Soroban events via RPC.
+// @stellariq/indexer entrypoint: applies migrations, then follows the
+// donations contract until SIGINT or SIGTERM.
 import { getConfig } from "../../../packages/core/src/config.js";
 import { createLogger } from "../../../packages/core/src/logger.js";
-import { createQueue, QUEUES } from "../../../packages/core/src/queue.js";
+import { createDb, closeDb } from "../../../database/client.js";
+import { runMigrations } from "../../../database/migrate.js";
+import { fromPostgresJs } from "../../../database/sql.js";
+import { ContractCampaignReader } from "./contract-reader.js";
+import { DonationsIndexer } from "./donations-indexer.js";
 import { StellarRpcClient } from "./rpc.js";
-import { CheckpointStore } from "./checkpoint.js";
+import { DonationStore } from "./store.js";
 
 export const SERVICE_NAME = "indexer";
 
-export async function runIndexer(): Promise<void> {
+export async function runIndexer(signal: AbortSignal): Promise<void> {
   const config = getConfig();
   const logger = createLogger(SERVICE_NAME);
-  const queue = createQueue(config.redisUrl);
-  const rpc = new StellarRpcClient({ rpcUrl: config.stellarRpcUrl, horizonUrl: config.horizonUrl });
-  const checkpoints = new CheckpointStore();
-  const cursor = await checkpoints.get("indexer");
-  const latest = await rpc.getLatestLedger();
-  logger.info(`starting ingest at cursor=${cursor} latest=${latest.sequence}`);
-  await queue.push(QUEUES.ledgers, { from: cursor, to: latest.sequence });
+  const handle = createDb(config.databaseUrl);
+  try {
+    const sql = fromPostgresJs(handle.client);
+    const applied = await runMigrations(sql);
+    if (applied.length) logger.info(`applied migrations ${applied.join(", ")}`);
+
+    const rpc = new StellarRpcClient({ rpcUrl: config.stellarRpcUrl, horizonUrl: config.horizonUrl });
+    const indexer = new DonationsIndexer(
+      rpc,
+      new DonationStore(sql),
+      new ContractCampaignReader(rpc, config.donationsContractId, config.networkPassphrase),
+      { contractId: config.donationsContractId, startLedger: config.indexerStartLedger },
+      logger,
+    );
+    logger.info(`following donations contract ${config.donationsContractId}`);
+    await indexer.run(config.indexerPollMs, signal);
+  } finally {
+    await closeDb(handle);
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  await runIndexer();
+  const controller = new AbortController();
+  process.once("SIGINT", () => controller.abort());
+  process.once("SIGTERM", () => controller.abort());
+  await runIndexer(controller.signal);
 }

@@ -5,7 +5,7 @@
 // Soroban `#[contractevent]` layout: topics[0] is the event name, followed by
 // the fields marked `#[topic]`; the remaining fields arrive as a data map.
 // Amounts are i128 in stroops (7 decimals) and are kept as integer strings.
-import type { RawEvent } from "../../adapters/src/decoder.js";
+import type { RawEvent } from "./events.js";
 
 export const DONATIONS_PROTOCOL = "stellariq-give";
 

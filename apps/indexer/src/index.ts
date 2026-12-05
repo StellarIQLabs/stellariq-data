@@ -2,6 +2,7 @@
 // donations contract until SIGINT or SIGTERM.
 import { getConfig } from "../../../packages/core/src/config.js";
 import { createLogger } from "../../../packages/core/src/logger.js";
+import { createQueue } from "../../../packages/core/src/queue.js";
 import { createDb, closeDb } from "../../../database/client.js";
 import { runMigrations } from "../../../database/migrate.js";
 import { fromPostgresJs } from "../../../database/sql.js";
@@ -22,9 +23,13 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
     if (applied.length) logger.info(`applied migrations ${applied.join(", ")}`);
 
     const rpc = new StellarRpcClient({ rpcUrl: config.stellarRpcUrl, horizonUrl: config.horizonUrl });
+    const queue = createQueue(config.redisUrl);
+    const store = new DonationStore(sql, queue, (err, event) => {
+      logger.warn(`failed to publish live donation receipt ${event.receiptId}: ${(err as Error).message}`);
+    });
     const indexer = new DonationsIndexer(
       rpc,
-      new DonationStore(sql),
+      store,
       new ContractCampaignReader(rpc, config.donationsContractId, config.networkPassphrase),
       { contractId: config.donationsContractId, startLedger: config.indexerStartLedger },
       logger,

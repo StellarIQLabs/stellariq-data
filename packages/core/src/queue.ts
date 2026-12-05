@@ -85,9 +85,7 @@ export const QUEUES = {
 } as const;
 
 export const CHANNELS = {
-  prices: "stellariq:prices",
-  swapsLive: "stellariq:swaps-live",
-  signalsLive: "stellariq:signals-live",
+  donationsLive: "stellariq:donations-live",
 } as const;
 
 export function createQueue(redisUrl: string | undefined): JobQueue {

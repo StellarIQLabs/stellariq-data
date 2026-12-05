@@ -4,7 +4,6 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/indexer/package.json apps/indexer/
 COPY packages/core/package.json packages/core/
-COPY packages/adapters/package.json packages/adapters/
 COPY packages/models/package.json packages/models/
 COPY packages/protocols/package.json packages/protocols/
 RUN npm ci --no-audit --no-fund

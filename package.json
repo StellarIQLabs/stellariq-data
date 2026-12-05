@@ -2,7 +2,7 @@
   "name": "stellariq-data",
   "version": "0.1.0",
   "private": true,
-  "description": "StellarIQ Data & Intelligence layer (stellariq-data): indexer, price engine, analytics engine, routing engine",
+  "description": "StellarIQ Give data layer: indexes donation events from the donations contract into Postgres",
   "type": "module",
   "workspaces": [
     "apps/*",

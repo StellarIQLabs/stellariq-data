@@ -8,10 +8,6 @@ export interface DataLayerConfig {
   horizonUrl: string;
   networkPassphrase: string;
   indexerPort: number;
-  priceEnginePort: number;
-  analyticsEnginePort: number;
-  routingEnginePort: number;
-  internalApiPort: number;
   logLevel: string;
 }
 
@@ -31,10 +27,6 @@ export function getConfig(): DataLayerConfig {
     horizonUrl: required("HORIZON_URL", "https://horizon-testnet.stellar.org"),
     networkPassphrase: required("NETWORK_PASSPHRASE", "Test SDF Network ; September 2015"),
     indexerPort: Number(required("INDEXER_PORT", "4101")),
-    priceEnginePort: Number(required("PRICE_ENGINE_PORT", "4102")),
-    analyticsEnginePort: Number(required("ANALYTICS_ENGINE_PORT", "4103")),
-    routingEnginePort: Number(required("ROUTING_ENGINE_PORT", "4104")),
-    internalApiPort: Number(required("INTERNAL_API_PORT", "4110")),
     logLevel: required("LOG_LEVEL", "info"),
   };
 }

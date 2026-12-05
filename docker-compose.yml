@@ -30,32 +30,3 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
 
-  price-engine:
-    build: { context: ., dockerfile: apps/price-engine/Dockerfile }
-    env_file: .env.example
-    environment:
-      DATABASE_URL: postgres://stellariq:stellariq@postgres:5432/stellariq
-      REDIS_URL: redis://redis:6379
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-
-  analytics-engine:
-    build: { context: ., dockerfile: apps/analytics-engine/Dockerfile }
-    env_file: .env.example
-    environment:
-      DATABASE_URL: postgres://stellariq:stellariq@postgres:5432/stellariq
-      REDIS_URL: redis://redis:6379
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-
-  routing-engine:
-    build: { context: ., dockerfile: apps/routing-engine/Dockerfile }
-    env_file: .env.example
-    environment:
-      DATABASE_URL: postgres://stellariq:stellariq@postgres:5432/stellariq
-      REDIS_URL: redis://redis:6379
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }

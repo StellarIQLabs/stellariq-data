@@ -5,5 +5,7 @@ export interface RawEvent {
   topics: unknown[];
   data: unknown;
   ledger: number;
+  /** ISO time the ledger closed, when the source provides it. */
+  ledgerClosedAt?: string;
   txHash: string;
 }

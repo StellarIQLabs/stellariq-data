@@ -7,6 +7,12 @@ export interface DataLayerConfig {
   stellarRpcUrl: string;
   horizonUrl: string;
   networkPassphrase: string;
+  /** Donations contract the indexer follows. */
+  donationsContractId: string;
+  /** First ledger to read when the indexer has no saved cursor. */
+  indexerStartLedger: number | undefined;
+  /** Delay between polls once the indexer has caught up. */
+  indexerPollMs: number;
   indexerPort: number;
   logLevel: string;
 }
@@ -19,6 +25,16 @@ function required(name: string, fallback?: string): string {
   return value;
 }
 
+function optionalInt(name: string): number | undefined {
+  const value = process.env[name];
+  if (value === undefined || value === "") return undefined;
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < 1) {
+    throw new Error(`${name} must be a positive integer, got "${value}"`);
+  }
+  return n;
+}
+
 export function getConfig(): DataLayerConfig {
   return {
     databaseUrl: required("DATABASE_URL", "postgres://stellariq:stellariq@localhost:5432/stellariq"),
@@ -26,6 +42,12 @@ export function getConfig(): DataLayerConfig {
     stellarRpcUrl: required("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org"),
     horizonUrl: required("HORIZON_URL", "https://horizon-testnet.stellar.org"),
     networkPassphrase: required("NETWORK_PASSPHRASE", "Test SDF Network ; September 2015"),
+    donationsContractId: required(
+      "DONATIONS_CONTRACT_ID",
+      "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX",
+    ),
+    indexerStartLedger: optionalInt("INDEXER_START_LEDGER"),
+    indexerPollMs: Number(required("INDEXER_POLL_MS", "5000")),
     indexerPort: Number(required("INDEXER_PORT", "4101")),
     logLevel: required("LOG_LEVEL", "info"),
   };

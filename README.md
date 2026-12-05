@@ -11,22 +11,23 @@ and statistics can be served without scanning the chain.
 | Piece | Where |
 | --- | --- |
 | Donation event decoder and per-campaign aggregation | `packages/protocols/src/donations.ts` |
-| Campaign and donation tables | `packages/models/src/donations.ts`, `database/migrations/0001_donations.sql` |
-| Ledger and event ingestion | `apps/indexer/src` |
+| Campaign and donation tables | `packages/models/src/donations.ts`, `database/migrations/` |
+| Indexer: events to Postgres | `apps/indexer/src`, see [`docs/indexing.md`](docs/indexing.md) |
 | Donations contract (testnet) | [`CBCHKIDR...F2KX`](https://stellar.expert/explorer/testnet/contract/CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX) |
 
 ## Layout
 
 ```
 stellariq-data/
-├── apps/indexer/        # RPC client, ledger poller, checkpoints, backfill
+├── apps/indexer/        # RPC client, XDR decoding, store, indexer loop
 ├── packages/
 │   ├── core/            # config, logger, Redis queue and cache helpers
 │   ├── models/          # campaigns and donations tables (Drizzle)
 │   └── protocols/       # RawEvent type and the donations decoder
 ├── database/            # Postgres client and SQL migrations
 ├── scripts/             # backfill.mjs
-├── tests/unit/          # node:test suites
+├── docs/                # indexing pipeline
+├── tests/               # unit and integration suites (node:test, PGlite)
 └── docker-compose.yml   # postgres, redis and the indexer for local dev
 ```
 
@@ -55,10 +56,13 @@ docker compose up -d postgres redis
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | `postgres://stellariq:stellariq@localhost:5432/stellariq` | Postgres |
-| `REDIS_URL` | `redis://localhost:6379` | queues |
+| `REDIS_URL` | `redis://localhost:6379` | cache and pub/sub helpers in `packages/core` |
 | `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org` | Soroban RPC |
 | `HORIZON_URL` | `https://horizon-testnet.stellar.org` | Horizon |
 | `NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` | network identity |
+| `DONATIONS_CONTRACT_ID` | testnet deployment | contract to index |
+| `INDEXER_START_LEDGER` | oldest ledger RPC keeps | first ledger when there is no saved cursor |
+| `INDEXER_POLL_MS` | `5000` | wait between polls once caught up |
 | `INDEXER_PORT` | `4101` | indexer port |
 
 ## Scripts
@@ -70,11 +74,16 @@ docker compose up -d postgres redis
 | `npm run lint` | ESLint |
 | `npm test` | build, then run `tests/**/*.test.mjs` with `node --test` |
 
-## Status
+## Running the indexer
 
-The decoder, tables and migration are in place and tested. Connecting them to
-the RPC poller so events land in Postgres is tracked in issues #1 to #4. Until
-then the app API reads campaigns straight from the contract.
+```bash
+npm run build
+node dist/apps/indexer/src/index.js     # migrates, then follows the contract
+node scripts/backfill.mjs <from> <to>   # re-read a ledger range
+```
+
+How it works, what it guarantees and its limits:
+[`docs/indexing.md`](docs/indexing.md).
 
 ## License
 

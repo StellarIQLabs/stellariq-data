@@ -3,6 +3,7 @@
 // written without the cursor (or the reverse), and replaying a range is safe:
 // donations are keyed by receipt id and inserted at most once.
 import type { SqlClient } from "../../../database/sql.js";
+import { CHANNELS, type JobQueue } from "../../../packages/core/src/queue.js";
 import type { DonationDecodeResult } from "../../../packages/protocols/src/donations.js";
 import type { ChainCampaign } from "./contract-reader.js";
 
@@ -18,10 +19,24 @@ export interface ApplyStats {
   campaignsSeeded: number;
 }
 
+export interface DonationLiveEvent {
+  campaignId: number;
+  receiptId: number;
+  donor: string;
+  amount: string;
+  txHash: string;
+}
+
+export type DonationPublisher = Pick<JobQueue, "publish">;
+
 type Applicable = Exclude<DonationDecodeResult, { kind: "ignored" }>;
 
 export class DonationStore {
-  constructor(private readonly sql: SqlClient) {}
+  constructor(
+    private readonly sql: SqlClient,
+    private readonly publisher?: DonationPublisher,
+    private readonly onPublishError?: (error: unknown, event: DonationLiveEvent) => void,
+  ) {}
 
   async getCursor(contractId: string): Promise<IndexerCursor | null> {
     const rows = await this.sql.query<{ cursor: string | null; last_ledger: number }>(
@@ -53,8 +68,9 @@ export class DonationStore {
     seeded: ChainCampaign[],
     cursor?: IndexerCursor,
   ): Promise<ApplyStats> {
-    return this.sql.transaction(async (tx) => {
+    const { stats, inserted } = await this.sql.transaction(async (tx) => {
       const stats: ApplyStats = { campaignsCreated: 0, donationsInserted: 0, campaignsClosed: 0, campaignsSeeded: 0 };
+      const inserted: DonationLiveEvent[] = [];
 
       for (const c of seeded) {
         // created_ledger 0 marks a row filled from contract state because
@@ -91,6 +107,13 @@ export class DonationStore {
             );
             if (rows.length > 0) {
               stats.donationsInserted += 1;
+              inserted.push({
+                campaignId: d.campaignId,
+                receiptId: d.receiptId,
+                donor: d.donor,
+                amount: d.amount,
+                txHash: d.txHash,
+              });
               // The contract reports the running total, so take the largest
               // value seen rather than adding amounts (safe under replays).
               await tx.query(
@@ -122,7 +145,19 @@ export class DonationStore {
           [contractId, cursor.cursor, cursor.lastLedger],
         );
       }
-      return stats;
+      return { stats, inserted };
     });
+
+    if (this.publisher && inserted.length > 0) {
+      for (const event of inserted) {
+        try {
+          await this.publisher.publish(CHANNELS.donationsLive, event);
+        } catch (err) {
+          this.onPublishError?.(err, event);
+        }
+      }
+    }
+
+    return stats;
   }
 }

@@ -72,6 +72,34 @@ is safe to run beside the indexer. The range must be inside the RPC window.
 `goal_reached`, `token_allowed` and `token_disallowed` are decoded as ignored.
 They can be added to the decoder and store without changing existing tables.
 
+## Live donations channel
+
+After `DonationStore.applyBatch` commits a transaction, it publishes one compact
+JSON message per newly inserted donation to `CHANNELS.donationsLive`
+(`"stellariq:donations-live"`). Replayed donations that hit `ON CONFLICT DO NOTHING`
+are not republished, and publishing errors are caught and logged so pub/sub issues
+never fail or roll back an indexed batch.
+
+Payload shape:
+
+```json
+{
+  "campaignId": 1,
+  "receiptId": 42,
+  "donor": "G...",
+  "amount": "300000000",
+  "txHash": "..."
+}
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `campaignId` | `number` | Campaign id from the donations contract |
+| `receiptId` | `number` | Unique donation receipt id |
+| `donor` | `string` | Stellar address of the donor |
+| `amount` | `string` | Donation amount in stroops (base-10 integer string) |
+| `txHash` | `string` | Transaction hash on Stellar |
+
 ## Tests
 
 `tests/integration/indexer.test.mjs` runs the whole path against PGlite (an

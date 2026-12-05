@@ -3,6 +3,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { runMigrations } from "../../dist/database/migrate.js";
+import { CHANNELS, createQueue } from "../../dist/packages/core/src/queue.js";
 import { DonationsIndexer } from "../../dist/apps/indexer/src/donations-indexer.js";
 import { DonationStore } from "../../dist/apps/indexer/src/store.js";
 import { RpcError } from "../../dist/apps/indexer/src/rpc.js";
@@ -221,5 +222,109 @@ describe("DonationsIndexer", () => {
     } finally {
       await db2.close();
     }
+  });
+
+  it("publishes live donation messages after commit and skips replayed duplicates", async () => {
+    const queue = createQueue(undefined);
+    const published = [];
+    await queue.subscribe(CHANNELS.donationsLive, (payload) => published.push(payload));
+
+    const liveStore = new DonationStore(db.client, queue);
+    const ev1 = donationMade(120, 1, DONOR_A, 1, 30_0000000n, 30_0000000n);
+    const ev2 = donationMade(130, 1, DONOR_B, 2, 70_0000000n, 100_0000000n);
+    const rpc = new ScriptedRpc([
+      page([campaignCreated(110, 1, 100_0000000n), ev1, ev2], "c1"),
+      page([ev1, ev2], "c2"),
+    ]);
+    const indexer = new DonationsIndexer(rpc, liveStore, noCampaigns, { contractId: CONTRACT });
+
+    await indexer.syncOnce();
+    assert.deepEqual(published, [
+      {
+        campaignId: 1,
+        receiptId: 1,
+        donor: DONOR_A,
+        amount: "300000000",
+        txHash: ev1.txHash,
+      },
+      {
+        campaignId: 1,
+        receiptId: 2,
+        donor: DONOR_B,
+        amount: "700000000",
+        txHash: ev2.txHash,
+      },
+    ]);
+
+    // Replaying the same donations must not republish them.
+    await indexer.syncOnce();
+    assert.equal(published.length, 2);
+  });
+
+  it("publishes only after transaction commits and never on rollback", async () => {
+    const order = [];
+    const trackingSql = {
+      query: (...args) => db.client.query(...args),
+      async transaction(fn) {
+        const result = await db.client.transaction(fn);
+        order.push("commit");
+        return result;
+      },
+    };
+    const publisher = {
+      async publish(channel, payload) {
+        order.push(`publish:${channel}:${payload.receiptId}`);
+      },
+    };
+
+    const liveStore = new DonationStore(trackingSql, publisher);
+    const rpc = new ScriptedRpc([
+      page([campaignCreated(110, 1), donationMade(120, 1, DONOR_A, 1, 10n, 10n)], "c1"),
+    ]);
+    await new DonationsIndexer(rpc, liveStore, noCampaigns, { contractId: CONTRACT }).syncOnce();
+    assert.deepEqual(order, ["commit", `publish:${CHANNELS.donationsLive}:1`]);
+
+    // If the transaction fails and rolls back, nothing is published.
+    const failingSql = {
+      query: (...args) => db.client.query(...args),
+      async transaction(fn) {
+        return db.client.transaction(async (tx) => {
+          await fn(tx);
+          throw new Error("simulated commit failure");
+        });
+      },
+    };
+    const publishedOnRollback = [];
+    const rollbackStore = new DonationStore(failingSql, {
+      async publish(channel, payload) {
+        publishedOnRollback.push({ channel, payload });
+      },
+    });
+    const rpc2 = new ScriptedRpc([page([donationMade(130, 1, DONOR_B, 2, 20n, 30n)], "c2")]);
+    await assert.rejects(
+      () => new DonationsIndexer(rpc2, rollbackStore, noCampaigns, { contractId: CONTRACT }).syncOnce(),
+      /simulated commit failure/,
+    );
+    assert.deepEqual(publishedOnRollback, []);
+  });
+
+  it("does not fail the batch when publishing throws", async () => {
+    const errors = [];
+    const brokenPublisher = {
+      async publish() {
+        throw new Error("redis unavailable");
+      },
+    };
+    const liveStore = new DonationStore(db.client, brokenPublisher, (err, event) => {
+      errors.push({ message: err.message, receiptId: event.receiptId });
+    });
+    const rpc = new ScriptedRpc([
+      page([campaignCreated(110, 1), donationMade(120, 1, DONOR_A, 1, 25n, 25n)], "c1"),
+    ]);
+    const result = await new DonationsIndexer(rpc, liveStore, noCampaigns, { contractId: CONTRACT }).syncOnce();
+
+    assert.equal(result.donationsInserted, 1);
+    assert.equal((await donationRows()).length, 1);
+    assert.deepEqual(errors, [{ message: "redis unavailable", receiptId: 1 }]);
   });
 });

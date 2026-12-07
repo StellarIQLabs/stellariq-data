@@ -26,4 +26,16 @@ describe("CHANNELS", () => {
     await queue.publish(CHANNELS.donationsLive, event);
     assert.deepEqual(received, [event]);
   });
+
+  it("closes MemoryQueue cleanly as a no-op", async () => {
+    const queue = createQueue(undefined);
+    await queue.push("jobs", { id: 1 });
+    await assert.doesNotReject(() => queue.close());
+    await assert.doesNotReject(() => queue.close());
+  });
+
+  it("closes an unconnected lazy RedisQueue cleanly without hanging", async () => {
+    const queue = createQueue("redis://127.0.0.1:1");
+    await assert.doesNotReject(() => queue.close());
+  });
 });

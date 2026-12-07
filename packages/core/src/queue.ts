@@ -7,6 +7,7 @@ export interface JobQueue {
   pop(queue: string, timeoutSeconds: number): Promise<unknown | null>;
   publish(channel: string, payload: unknown): Promise<void>;
   subscribe(channel: string, handler: (payload: unknown) => void): Promise<() => void>;
+  close(): Promise<void>;
 }
 
 class MemoryQueue implements JobQueue {
@@ -36,6 +37,20 @@ class MemoryQueue implements JobQueue {
     return () => {
       this.subs.set(channel, (this.subs.get(channel) ?? []).filter((h) => h !== handler));
     };
+  }
+
+  async close(): Promise<void> {}
+}
+
+async function closeRedisClient(client: Redis): Promise<void> {
+  if (client.status === "wait" || client.status === "end") {
+    client.disconnect();
+    return;
+  }
+  try {
+    await client.quit();
+  } catch {
+    client.disconnect();
   }
 }
 
@@ -73,6 +88,10 @@ class RedisQueue implements JobQueue {
       this.subscriber.off("message", listener);
       void this.subscriber.unsubscribe(channel);
     };
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([closeRedisClient(this.client), closeRedisClient(this.subscriber)]);
   }
 }
 

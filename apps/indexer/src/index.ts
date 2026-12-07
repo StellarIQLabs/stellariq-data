@@ -2,7 +2,7 @@
 // donations contract until SIGINT or SIGTERM.
 import { getConfig } from "../../../packages/core/src/config.js";
 import { createLogger } from "../../../packages/core/src/logger.js";
-import { createQueue } from "../../../packages/core/src/queue.js";
+import { createQueue, type JobQueue } from "../../../packages/core/src/queue.js";
 import { createDb, closeDb } from "../../../database/client.js";
 import { runMigrations } from "../../../database/migrate.js";
 import { fromPostgresJs } from "../../../database/sql.js";
@@ -17,13 +17,14 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
   const config = getConfig();
   const logger = createLogger(SERVICE_NAME);
   const handle = createDb(config.databaseUrl);
+  let queue: JobQueue | undefined;
   try {
     const sql = fromPostgresJs(handle.client);
     const applied = await runMigrations(sql);
     if (applied.length) logger.info(`applied migrations ${applied.join(", ")}`);
 
     const rpc = new StellarRpcClient({ rpcUrl: config.stellarRpcUrl, horizonUrl: config.horizonUrl });
-    const queue = createQueue(config.redisUrl);
+    queue = createQueue(config.redisUrl);
     const store = new DonationStore(sql, queue, (err, event) => {
       logger.warn(`failed to publish live donation receipt ${event.receiptId}: ${(err as Error).message}`);
     });
@@ -37,7 +38,11 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
     logger.info(`following donations contract ${config.donationsContractId}`);
     await indexer.run(config.indexerPollMs, signal);
   } finally {
-    await closeDb(handle);
+    try {
+      await queue?.close();
+    } finally {
+      await closeDb(handle);
+    }
   }
 }
 

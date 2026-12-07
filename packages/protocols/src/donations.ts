@@ -70,6 +70,20 @@ function toNumber(value: unknown, key: string): number {
   return n;
 }
 
+/** Event schema versions this decoder understands (EVENT_SCHEMA_VERSION in the contract). */
+export const SUPPORTED_DONATION_EVENT_VERSIONS: readonly number[] = [1];
+
+const KNOWN_EVENTS = new Set(["campaign_created", "donation_made", "campaign_closed"]);
+
+/** A `#[topic]` field; missing or empty topics make the event malformed. */
+function topic(topics: unknown[], index: number, key: string): unknown {
+  const value = topics[index];
+  if (value === undefined || value === null || value === "") {
+    throw new Error(`missing topic "${key}"`);
+  }
+  return value;
+}
+
 export class DonationsDecoder {
   readonly protocol = DONATIONS_PROTOCOL;
 
@@ -86,12 +100,18 @@ export class DonationsDecoder {
     const [name, ...topics] = event.topics;
     const data = (event.data ?? {}) as DataMap;
     try {
+      if (KNOWN_EVENTS.has(String(name))) {
+        const version = toNumber(field(data, "version"), "version");
+        if (!SUPPORTED_DONATION_EVENT_VERSIONS.includes(version)) {
+          return { kind: "ignored", reason: `unsupported version ${version} for ${String(name)}` };
+        }
+      }
       switch (name) {
         case "campaign_created":
           return {
             kind: "campaign_created",
             record: {
-              campaignId: toNumber(topics[0], "campaign_id"),
+              campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
               creator: String(field(data, "creator")),
               beneficiary: String(field(data, "beneficiary")),
               token: String(field(data, "token")),
@@ -108,8 +128,8 @@ export class DonationsDecoder {
             record: {
               id: `${this.contractId}:${receiptId}`,
               receiptId,
-              campaignId: toNumber(topics[0], "campaign_id"),
-              donor: String(topics[1] ?? ""),
+              campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
+              donor: String(topic(topics, 1, "donor")),
               amount: intString(field(data, "amount"), "amount"),
               raisedAfter: intString(field(data, "raised"), "raised"),
               ledger: event.ledger,
@@ -122,7 +142,7 @@ export class DonationsDecoder {
           return {
             kind: "campaign_closed",
             record: {
-              campaignId: toNumber(topics[0], "campaign_id"),
+              campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
               raised: intString(field(data, "raised"), "raised"),
               ledger: event.ledger,
               txHash: event.txHash,

@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   DonationsDecoder,
+  SUPPORTED_DONATION_EVENT_VERSIONS,
   aggregateDonations,
 } from "../../dist/packages/protocols/src/donations.js";
 
@@ -59,6 +60,17 @@ describe("donations decoder", () => {
       assert.equal(res.kind, "ignored", name);
       assert.match(res.reason, /missing topic "campaign_id"/, name);
     }
+  });
+
+  it("checks the event schema version", () => {
+    assert.deepEqual(SUPPORTED_DONATION_EVENT_VERSIONS, [1]);
+    const future = decoder.decode(ev(["campaign_closed", 3], { raised: 0n, version: 2 }));
+    assert.equal(future.kind, "ignored");
+    assert.match(future.reason, /unsupported version 2/);
+    const missing = decoder.decode(ev(["campaign_closed", 3], { raised: 0n }));
+    assert.equal(missing.kind, "ignored");
+    assert.match(missing.reason, /malformed campaign_closed: missing field "version"/);
+    assert.equal(decoder.decode(ev(["campaign_closed", 3], { raised: 0n, version: 1 })).kind, "campaign_closed");
   });
 
   it("aggregates totals with unique donors per campaign", () => {

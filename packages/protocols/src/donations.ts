@@ -70,6 +70,11 @@ function toNumber(value: unknown, key: string): number {
   return n;
 }
 
+/** Event schema versions this decoder understands (EVENT_SCHEMA_VERSION in the contract). */
+export const SUPPORTED_DONATION_EVENT_VERSIONS: readonly number[] = [1];
+
+const KNOWN_EVENTS = new Set(["campaign_created", "donation_made", "campaign_closed"]);
+
 /** A `#[topic]` field; missing or empty topics make the event malformed. */
 function topic(topics: unknown[], index: number, key: string): unknown {
   const value = topics[index];
@@ -95,6 +100,12 @@ export class DonationsDecoder {
     const [name, ...topics] = event.topics;
     const data = (event.data ?? {}) as DataMap;
     try {
+      if (KNOWN_EVENTS.has(String(name))) {
+        const version = toNumber(field(data, "version"), "version");
+        if (!SUPPORTED_DONATION_EVENT_VERSIONS.includes(version)) {
+          return { kind: "ignored", reason: `unsupported version ${version} for ${String(name)}` };
+        }
+      }
       switch (name) {
         case "campaign_created":
           return {

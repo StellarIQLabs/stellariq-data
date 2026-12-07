@@ -1,6 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DonationsDecoder, aggregateDonations } from "../../dist/packages/protocols/src/donations.js";
+import {
+  DonationsDecoder,
+  aggregateDonations,
+} from "../../dist/packages/protocols/src/donations.js";
 
 const CONTRACT = "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX";
 const ev = (topics, data, contractId = CONTRACT) => ({ contractId, topics, data, ledger: 42, txHash: "tx1" });
@@ -39,6 +42,23 @@ describe("donations decoder", () => {
     const bad = decoder.decode(ev(["donation_made", 1, "G"], { amount: "abc", receipt_id: 1, raised: 1 }));
     assert.equal(bad.kind, "ignored");
     assert.match(bad.reason, /malformed/);
+  });
+
+  it("treats missing topics as malformed instead of storing an empty donor", () => {
+    const noDonor = decoder.decode(ev(["donation_made", 1], { receipt_id: 7n, amount: 1n, raised: 1n, version: 1 }));
+    assert.equal(noDonor.kind, "ignored");
+    assert.match(noDonor.reason, /missing topic "donor"/);
+    const emptyDonor = decoder.decode(ev(["donation_made", 1, ""], { receipt_id: 7n, amount: 1n, raised: 1n, version: 1 }));
+    assert.match(emptyDonor.reason, /missing topic "donor"/);
+    for (const [name, data] of [
+      ["campaign_created", { creator: "GA", beneficiary: "GB", token: "CT", goal: 1n, deadline: 1, version: 1 }],
+      ["donation_made", { receipt_id: 1n, amount: 1n, raised: 1n, version: 1 }],
+      ["campaign_closed", { raised: 1n, version: 1 }],
+    ]) {
+      const res = decoder.decode(ev([name], data));
+      assert.equal(res.kind, "ignored", name);
+      assert.match(res.reason, /missing topic "campaign_id"/, name);
+    }
   });
 
   it("aggregates totals with unique donors per campaign", () => {

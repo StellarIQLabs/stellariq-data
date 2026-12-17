@@ -26,7 +26,7 @@ stellariq-data/
 │   └── protocols/       # RawEvent type and the donations decoder
 ├── database/            # Postgres client and SQL migrations
 ├── scripts/             # backfill.mjs
-├── docs/                # indexing pipeline
+├── docs/                # indexing pipeline, app API relationship
 ├── tests/               # unit and integration suites (node:test, PGlite)
 └── docker-compose.yml   # postgres, redis and the indexer for local dev
 ```
@@ -84,6 +84,12 @@ node scripts/backfill.mjs <from> <to>   # re-read a ledger range
 
 How it works, what it guarantees and its limits:
 [`docs/indexing.md`](docs/indexing.md).
+
+## How this fits with the app API
+
+The app API in `stellariq-app` reads the contract directly today. What it reads,
+what it will read from this database and the planned history endpoints (#17):
+[`docs/app-api.md`](docs/app-api.md).
 
 ## Contributing
 

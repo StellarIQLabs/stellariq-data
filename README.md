@@ -46,7 +46,7 @@ stellariq-data/
 │   └── protocols/       # RawEvent type and the donations decoder
 ├── database/            # Postgres client and SQL migrations
 ├── scripts/             # backfill.mjs
-├── docs/                # indexing, app API, env examples, privacy
+├── docs/                # indexing, app API, env examples, privacy, FAQ
 ├── tests/               # unit and integration suites (node:test, PGlite)
 └── docker-compose.yml   # postgres, redis and the indexer for local dev
 ```
@@ -187,7 +187,8 @@ node scripts/backfill.mjs <from> <to>   # re-read a ledger range
 ```
 
 How it works, what it guarantees and its limits:
-[`docs/indexing.md`](docs/indexing.md).
+[`docs/indexing.md`](docs/indexing.md). Common operator questions:
+[`docs/faq.md`](docs/faq.md).
 
 ## How this fits with the app API
 

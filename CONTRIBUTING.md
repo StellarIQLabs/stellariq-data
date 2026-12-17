@@ -80,3 +80,68 @@ Examples:
 - Changed (breaking): `INDEXER_POLL_MS` now defaults to 10000 (#42)
 - Internal: integration tests share one PGlite instance (#51)
 ```
+
+## Database migrations
+
+Schema changes are plain SQL files in `database/migrations/`.
+`database/migrate.ts` applies them in file name order, each once and inside a
+transaction, and records the file name in `schema_migrations`. The indexer runs
+them on start. Migrations are **append only**.
+
+### Naming
+
+- `NNNN_short_description.sql`: a four-digit number, one higher than the
+  current last file, then a lower-case snake_case summary, for example
+  `0003_campaign_titles.sql`.
+- Numbers are never reused or reordered. If another PR merges a migration with
+  your number first, rebase and rename yours to the next free number.
+
+### Rules
+
+- **Never edit a migration that has been merged.** It has already run on
+  existing databases, and `schema_migrations` stops it from running again, so
+  the edit would only reach new databases. Fix mistakes in a new migration.
+- **One change per file.** Group statements only when they belong to the same
+  change (for example a new column and its index). Unrelated changes go in
+  separate files.
+- **Write it to be safe on existing data.** Prefer `IF NOT EXISTS` /
+  `IF EXISTS`, give new `NOT NULL` columns a default or backfill them in the
+  same file, and remember tables may already hold rows.
+- **No transaction statements.** The runner wraps each file in a transaction,
+  so do not add `BEGIN`/`COMMIT`. Statements that cannot run in a transaction
+  (such as `CREATE INDEX CONCURRENTLY`) are not supported.
+- **Update the models too.** Keep `packages/models/src/donations.ts` (Drizzle)
+  in step with the SQL in the same PR.
+- **Comment the why.** Start the file with a `--` comment saying what the
+  change is for.
+
+### Testing a migration with PGlite
+
+The test suite runs every migration against [PGlite](https://pglite.dev), an
+in-process Postgres, so no database or Docker is needed:
+
+```js
+import { runMigrations } from "../../dist/database/migrate.js";
+import { createTestDb } from "../helpers/pglite.mjs";
+
+const { client, close } = await createTestDb();
+await runMigrations(client);
+const cols = await client.query(
+  "SELECT column_name FROM information_schema.columns WHERE table_name = 'campaigns'",
+);
+await close();
+```
+
+- `tests/unit/migrate.test.mjs` checks that every file applies once and is
+  recorded. Add assertions there, or a new test, for the tables, columns or
+  indexes your migration creates.
+- Integration tests call `runMigrations` in `beforeEach`, so the indexer is
+  tested against your new schema as well.
+- `npm test` builds the TypeScript first. The SQL files are not copied:
+  the built migrator reads them straight from `database/migrations/`.
+
+### Review checklist
+
+Reviewers check that the file name is the next number, no merged migration
+changed, the change is a single concern, it is safe on a populated database,
+the models match, and a test covers it.

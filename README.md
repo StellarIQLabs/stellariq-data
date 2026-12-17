@@ -15,6 +15,26 @@ and statistics can be served without scanning the chain.
 | Indexer: events to Postgres | `apps/indexer/src`, see [`docs/indexing.md`](docs/indexing.md) |
 | Donations contract (testnet) | [`CBCHKIDR...F2KX`](https://stellar.expert/explorer/testnet/contract/CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX) |
 
+## Contract followed by default
+
+`DONATIONS_CONTRACT_ID` in `.env.example` points at the donations contract on
+testnet. To follow another deployment, change that variable, together with the
+network settings if it is on another network.
+
+| Field | Value |
+| --- | --- |
+| Contract | `donations` 0.1.0 from [`stellariq-contract`](https://github.com/StellarIQLabs/stellariq-contract) |
+| Contract id | `CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX` |
+| Network | Stellar testnet (`Test SDF Network ; September 2015`) |
+| Deployed | 2026-10-08 |
+| Accepted token | native XLM (SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) |
+| Deployment record | [`docs/testnet-deployment.md`](https://github.com/StellarIQLabs/stellariq-contract/blob/main/docs/testnet-deployment.md), machine readable: [`deployments/testnet-donations.json`](https://github.com/StellarIQLabs/stellariq-contract/blob/main/deployments/testnet-donations.json) |
+| Explorer | [stellar.expert](https://stellar.expert/explorer/testnet/contract/CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX) |
+
+When the contract is redeployed it gets a new id. Update `.env.example` and
+this table together, and start the indexer on a fresh database so rows from
+the old contract are not mixed with the new one.
+
 ## Layout
 
 ```

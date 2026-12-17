@@ -26,7 +26,7 @@ stellariq-data/
 │   └── protocols/       # RawEvent type and the donations decoder
 ├── database/            # Postgres client and SQL migrations
 ├── scripts/             # backfill.mjs
-├── docs/                # indexing pipeline, app API relationship
+├── docs/                # indexing, app API, env examples, privacy
 ├── tests/               # unit and integration suites (node:test, PGlite)
 └── docker-compose.yml   # postgres, redis and the indexer for local dev
 ```
@@ -93,6 +93,11 @@ How it works, what it guarantees and its limits:
 The app API in `stellariq-app` reads the contract directly today. What it reads,
 what it will read from this database and the planned history endpoints (#17):
 [`docs/app-api.md`](docs/app-api.md).
+
+## Data retention and privacy
+
+What is stored, that it is all public chain data, and how to remove a
+database: [`docs/privacy.md`](docs/privacy.md).
 
 ## Contributing
 

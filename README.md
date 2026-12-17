@@ -85,6 +85,11 @@ node scripts/backfill.mjs <from> <to>   # re-read a ledger range
 How it works, what it guarantees and its limits:
 [`docs/indexing.md`](docs/indexing.md).
 
+## Data retention and privacy
+
+What is stored, that it is all public chain data, and how to remove a
+database: [`docs/privacy.md`](docs/privacy.md).
+
 ## License
 
 See [LICENSE](LICENSE).

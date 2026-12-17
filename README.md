@@ -65,6 +65,9 @@ docker compose up -d postgres redis
 | `INDEXER_POLL_MS` | `5000` | wait between polls once caught up |
 | `INDEXER_PORT` | `4101` | indexer port |
 
+Annotated examples for local, testnet and production:
+[`docs/env-examples.md`](docs/env-examples.md).
+
 ## Scripts
 
 | Script | What it does |

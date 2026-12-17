@@ -85,6 +85,11 @@ node scripts/backfill.mjs <from> <to>   # re-read a ledger range
 How it works, what it guarantees and its limits:
 [`docs/indexing.md`](docs/indexing.md).
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), including the one-line changelog entry
+every pull request needs.
+
 ## License
 
 See [LICENSE](LICENSE).

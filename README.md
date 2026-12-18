@@ -15,6 +15,26 @@ and statistics can be served without scanning the chain.
 | Indexer: events to Postgres | `apps/indexer/src`, see [`docs/indexing.md`](docs/indexing.md) |
 | Donations contract (testnet) | [`CBCHKIDR...F2KX`](https://stellar.expert/explorer/testnet/contract/CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX) |
 
+## Contract followed by default
+
+`DONATIONS_CONTRACT_ID` in `.env.example` points at the donations contract on
+testnet. To follow another deployment, change that variable, together with the
+network settings if it is on another network.
+
+| Field | Value |
+| --- | --- |
+| Contract | `donations` 0.1.0 from [`stellariq-contract`](https://github.com/StellarIQLabs/stellariq-contract) |
+| Contract id | `CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX` |
+| Network | Stellar testnet (`Test SDF Network ; September 2015`) |
+| Deployed | 2026-10-08 |
+| Accepted token | native XLM (SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) |
+| Deployment record | [`docs/testnet-deployment.md`](https://github.com/StellarIQLabs/stellariq-contract/blob/main/docs/testnet-deployment.md), machine readable: [`deployments/testnet-donations.json`](https://github.com/StellarIQLabs/stellariq-contract/blob/main/deployments/testnet-donations.json) |
+| Explorer | [stellar.expert](https://stellar.expert/explorer/testnet/contract/CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX) |
+
+When the contract is redeployed it gets a new id. Update `.env.example` and
+this table together, and start the indexer on a fresh database so rows from
+the old contract are not mixed with the new one.
+
 ## Layout
 
 ```
@@ -26,7 +46,7 @@ stellariq-data/
 │   └── protocols/       # RawEvent type and the donations decoder
 ├── database/            # Postgres client and SQL migrations
 ├── scripts/             # backfill.mjs
-├── docs/                # indexing, app API, env examples, privacy
+├── docs/                # indexing, app API, env examples, privacy, FAQ
 ├── tests/               # unit and integration suites (node:test, PGlite)
 └── docker-compose.yml   # postgres, redis and the indexer for local dev
 ```
@@ -75,7 +95,88 @@ Annotated examples for local, testnet and production:
 | `npm run build` | compile to `dist/` |
 | `npm run typecheck` | `tsc --noEmit` over the workspace |
 | `npm run lint` | ESLint |
-| `npm test` | build, then run `tests/**/*.test.mjs` with `node --test` |
+| `npm test` | build, then run `tests/**/*.test.mjs` with `node --test` (see [Testing](#testing)) |
+
+## Testing
+
+`npm test` compiles the TypeScript to `dist/`, then runs every
+`tests/**/*.test.mjs` file with the built-in `node:test` runner. Tests import
+the compiled code from `dist/`, so always go through `npm test` (or run
+`npm run build` first). No network, Postgres, Redis or Docker is needed.
+
+| Kind | Where | What it covers |
+| --- | --- | --- |
+| Unit | `tests/unit/` | pure pieces: the donations decoder, XDR to native values, the migration runner, the in-memory pub/sub channel |
+| Integration | `tests/integration/` | the whole path, RPC page → decoder → store → Postgres, including resume, replays, gaps and the live channel |
+
+Integration tests use two stand-ins for the outside world:
+
+- **Postgres: [PGlite](https://pglite.dev)**, a real Postgres compiled to
+  WebAssembly that runs in the test process. Each test gets a fresh, empty
+  database and the real SQL migrations.
+- **RPC: a scripted client.** `ScriptedRpc` in
+  `tests/integration/indexer.test.mjs` returns a fixed list of `getEvents`
+  pages (or errors) in order and records each query, so tests can assert on
+  cursors and retries.
+
+### Helpers (`tests/helpers/`)
+
+| File | Gives you |
+| --- | --- |
+| `pglite.mjs` | `createTestDb()`, returning `{ client, close }`. `client` has the same `SqlClient` interface (`query`, `exec`, `transaction`) the indexer uses in production. |
+| `events.mjs` | Builders for RPC-shaped events with the exact XDR layout the contract publishes: `campaignCreated`, `donationMade`, `campaignClosed`, `goalReached`, plus `CONTRACT`, `TOKEN` and random `CREATOR`, `CHARITY`, `DONOR_A`, `DONOR_B` addresses. |
+
+### Writing an integration test
+
+```js
+import { describe, it, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { runMigrations } from "../../dist/database/migrate.js";
+import { DonationsIndexer } from "../../dist/apps/indexer/src/donations-indexer.js";
+import { DonationStore } from "../../dist/apps/indexer/src/store.js";
+import { createTestDb } from "../helpers/pglite.mjs";
+import { CONTRACT, DONOR_A, campaignCreated, donationMade } from "../helpers/events.mjs";
+
+// One page of events, then nothing. Copy ScriptedRpc from indexer.test.mjs
+// when you need several pages, errors or recorded queries.
+const rpc = (events) => {
+  const pages = [{ events, cursor: "c1", latestLedger: 500, oldestLedger: 100 }];
+  return {
+    getHealth: async () => ({ status: "healthy", oldestLedger: 100, latestLedger: 500 }),
+    getEvents: async () => pages.shift() ?? { events: [], cursor: "end", latestLedger: 500, oldestLedger: 100 },
+  };
+};
+
+describe("my feature", () => {
+  let db;
+  beforeEach(async () => {
+    db = await createTestDb();
+    await runMigrations(db.client);
+  });
+  afterEach(() => db.close());
+
+  it("stores a donation", async () => {
+    const indexer = new DonationsIndexer(
+      rpc([campaignCreated(110, 1), donationMade(120, 1, DONOR_A, 1, 5_0000000n, 5_0000000n)]),
+      new DonationStore(db.client),
+      { getCampaign: async () => null },
+      { contractId: CONTRACT },
+    );
+    await indexer.syncOnce();
+    const rows = await db.client.query("SELECT donor FROM donations");
+    assert.deepEqual(rows.map((r) => r.donor), [DONOR_A]);
+  });
+});
+```
+
+Tips:
+
+- Save the file as `tests/integration/<name>.test.mjs`. `npm test` finds it
+  without any registration.
+- Amounts are in stroops as `bigint` (`5_0000000n` is 5 XLM).
+- Use ledgers inside the scripted RPC window (100 to 500 above), and give each
+  event a higher ledger than the one before.
+- Schema changes: see the migration rules in [CONTRIBUTING.md](CONTRIBUTING.md#database-migrations).
 
 ## Running the indexer
 
@@ -86,7 +187,8 @@ node scripts/backfill.mjs <from> <to>   # re-read a ledger range
 ```
 
 How it works, what it guarantees and its limits:
-[`docs/indexing.md`](docs/indexing.md).
+[`docs/indexing.md`](docs/indexing.md). Common operator questions:
+[`docs/faq.md`](docs/faq.md).
 
 ## How this fits with the app API
 

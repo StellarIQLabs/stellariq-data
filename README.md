@@ -26,7 +26,7 @@ stellariq-data/
 │   └── protocols/       # RawEvent type and the donations decoder
 ├── database/            # Postgres client and SQL migrations
 ├── scripts/             # backfill.mjs
-├── docs/                # indexing pipeline
+├── docs/                # indexing, app API, env examples, privacy
 ├── tests/               # unit and integration suites (node:test, PGlite)
 └── docker-compose.yml   # postgres, redis and the indexer for local dev
 ```
@@ -65,6 +65,9 @@ docker compose up -d postgres redis
 | `INDEXER_POLL_MS` | `5000` | wait between polls once caught up |
 | `INDEXER_PORT` | `4101` | indexer port |
 
+Annotated examples for local, testnet and production:
+[`docs/env-examples.md`](docs/env-examples.md).
+
 ## Scripts
 
 | Script | What it does |
@@ -84,6 +87,22 @@ node scripts/backfill.mjs <from> <to>   # re-read a ledger range
 
 How it works, what it guarantees and its limits:
 [`docs/indexing.md`](docs/indexing.md).
+
+## How this fits with the app API
+
+The app API in `stellariq-app` reads the contract directly today. What it reads,
+what it will read from this database and the planned history endpoints (#17):
+[`docs/app-api.md`](docs/app-api.md).
+
+## Data retention and privacy
+
+What is stored, that it is all public chain data, and how to remove a
+database: [`docs/privacy.md`](docs/privacy.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), including the one-line changelog entry
+every pull request needs.
 
 ## License
 

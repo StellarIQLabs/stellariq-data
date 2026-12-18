@@ -105,3 +105,78 @@ Payload shape:
 `tests/integration/indexer.test.mjs` runs the whole path against PGlite (an
 in-process Postgres) with XDR events built the same way the contract encodes
 them (`tests/helpers/events.mjs`). No network or Docker is needed.
+
+
+## Batch transaction diagram
+
+A full RPC page follows this sequence:
+
+\`\`\`mermaid
+flowchart LR
+  A["Read RPC page"] --> B["Decode events"]
+  B --> C["Seed missing campaigns"]
+  C --> D["BEGIN transaction"]
+  D --> E["Insert rows and update totals"]
+  E --> F["Save cursor"]
+  F --> G["COMMIT"]
+  G --> H["Publish live donations"]
+\`\`\`
+
+The cursor is saved only after the page's rows commit. If the process stops
+before commit, both rows and cursor roll back and the page is replayed. Publishing
+happens after commit, so a Redis failure cannot roll back indexed data. See
+[the detailed transaction guide](indexer-batch-transaction.md).
+
+## Why \`raised\` uses \`GREATEST\`
+
+The contract includes a running campaign total in each donation event. The store
+uses \`GREATEST(raised, event.raised)\` instead of adding the donation amount.
+
+For example, if a campaign is at 300 XLM and a page containing a 50 XLM donation
+is committed, the event reports 350 XLM and the row becomes 350 XLM. If a crash
+causes that page to replay, the donation insert conflicts and the same event still
+reports 350 XLM; summing would incorrectly produce 400 XLM. If an event is missed
+because it fell outside RPC retention and a later event reports 500 XLM,
+\`GREATEST\` safely advances the total to 500 XLM, but it cannot recreate the
+individual missing donation row. See [the full explanation](campaign-raised-total.md).
+
+## RPC retention window for operators
+
+Check the provider's health response and record \`oldestLedger\`. The indexer uses
+that value when starting without a cursor and logs \`possible gap\` if a saved
+cursor is rejected. Downtime beyond the provider's rolling window means individual
+events in the gap cannot be recovered from that endpoint.
+
+If another archive-capable source covers the range, run:
+
+\`\`\`bash
+node scripts/backfill.mjs <fromLedger> <toLedger>
+\`\`\`
+
+A backfill does not move the live cursor. See [the operator retention guide](rpc-retention.md).
+
+## Live donation pub/sub
+
+After commit, new donations are published as JSON on
+\`stellariq:donations-live\`. The payload is:
+
+\`\`\`json
+{"campaignId":1,"receiptId":42,"donor":"G...","amount":"300000000","txHash":"abc123..."}
+\`\`\`
+
+A minimal Node consumer using \`ioredis\`:
+
+\`\`\`js
+import Redis from "ioredis";
+
+const subscriber = new Redis(process.env.REDIS_URL);
+await subscriber.subscribe("stellariq:donations-live");
+subscriber.on("message", (channel, raw) => {
+  const donation = JSON.parse(raw);
+  console.log(channel, donation);
+});
+\`\`\`
+
+Pub/sub delivery is best effort and at-most-once. An offline consumer can miss
+messages, so use Postgres as the source of truth or build a durable queue/outbox
+when replayable delivery is required. See [payload details](donations-pubsub.md).

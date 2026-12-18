@@ -145,3 +145,23 @@ await close();
 Reviewers check that the file name is the next number, no merged migration
 changed, the change is a single concern, it is safe on a populated database,
 the models match, and a test covers it.
+
+
+## Local seed data
+
+After building the workspace, you can load deterministic development data into the configured
+database:
+
+```bash
+npm run seed
+```
+
+The command runs the migrations first and inserts two sample campaigns and three donations.
+It is safe to run repeatedly because campaign and donation identifiers are idempotent. Never
+run it against a production database; use a local `DATABASE_URL` from `.env`.
+
+## Documentation changes
+
+Event support belongs in `docs/adding-contract-events.md`. Keep that guide updated when the
+decoder, event schema, or test fixtures change. New contributors should also add or update
+tests under `tests/unit` or `tests/integration` for the behaviour they change.

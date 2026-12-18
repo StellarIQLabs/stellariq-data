@@ -214,3 +214,11 @@ every pull request needs.
 ## License
 
 See [LICENSE](LICENSE).
+
+
+## Indexer operator guides
+
+- [Batch transaction diagram](docs/indexer-batch-transaction.md)
+- [Campaign raised totals](docs/campaign-raised-total.md)
+- [RPC retention window](docs/rpc-retention.md)
+- [Live donation pub/sub](docs/donations-pubsub.md)

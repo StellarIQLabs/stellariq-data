@@ -12,24 +12,24 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json",
-    "test": "npm run build && node --test $(find tests -name '*.test.mjs')",
-    "seed": "npm run build && node scripts/seed.mjs"
+    "check:schema": "npm run build && node scripts/check-schema.mjs",
+    "test": "npm run build && node scripts/check-schema.mjs && node --test $(find tests -name '*.test.mjs')"
   },
   "engines": {
     "node": ">=20"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.6.1",
-    "@types/node": "^22.20.2",
-    "eslint": "^10.10.0",
-    "prettier": "^3.9.6",
+    "@electric-sql/pglite": "0.6.3",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
     "typescript": "^5.9.3"
   },
   "dependencies": {
     "@stellar/stellar-base": "15.0.0",
     "debug": "^4.4.3",
-    "drizzle-orm": "^0.45.2",
-    "ioredis": "^6.0.0",
-    "postgres": "^3.4.9"
+    "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.2.0",
+    "postgres": "^3.4.11"
   }
 }

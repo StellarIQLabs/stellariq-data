@@ -87,6 +87,8 @@ docker compose up -d postgres redis
 
 Annotated examples for local, testnet and production:
 [`docs/env-examples.md`](docs/env-examples.md).
+Defaults, accepted values, and effects for every setting:
+[`docs/configuration.md`](docs/configuration.md).
 
 ## Scripts
 
@@ -95,11 +97,13 @@ Annotated examples for local, testnet and production:
 | `npm run build` | compile to `dist/` |
 | `npm run typecheck` | `tsc --noEmit` over the workspace |
 | `npm run lint` | ESLint |
-| `npm test` | build, then run `tests/**/*.test.mjs` with `node --test` (see [Testing](#testing)) |
+| `npm run check:schema` | build, then compare migrated PGlite tables and columns with Drizzle models |
+| `npm test` | build, check schema drift, then run `tests/**/*.test.mjs` (see [Testing](#testing)) |
 
 ## Testing
 
-`npm test` compiles the TypeScript to `dist/`, then runs every
+`npm test` compiles the TypeScript to `dist/`, checks the migrated PGlite schema
+against the Drizzle models, then runs every
 `tests/**/*.test.mjs` file with the built-in `node:test` runner. Tests import
 the compiled code from `dist/`, so always go through `npm test` (or run
 `npm run build` first). No network, Postgres, Redis or Docker is needed.
@@ -188,7 +192,8 @@ node scripts/backfill.mjs <from> <to>   # re-read a ledger range
 
 How it works, what it guarantees and its limits:
 [`docs/indexing.md`](docs/indexing.md). Common operator questions:
-[`docs/faq.md`](docs/faq.md).
+[`docs/faq.md`](docs/faq.md). For symptoms and fixes, see
+[`docs/troubleshooting.md`](docs/troubleshooting.md).
 
 ## How this fits with the app API
 

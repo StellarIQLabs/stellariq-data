@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json",
-    "test": "npm run build && node --test $(find tests -name '*.test.mjs')"
+    "test": "npm run build && node --test $(find tests -name '*.test.mjs')",
+    "seed": "npm run build && node scripts/seed.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -1,5 +1,6 @@
 // Loads deterministic local campaigns and donations for development.
 // Run with: npm run seed
+import { Keypair } from "@stellar/stellar-base";
 import { getConfig } from "../dist/packages/core/src/config.js";
 import { createDb, closeDb } from "../dist/database/client.js";
 import { runMigrations } from "../dist/database/migrate.js";
@@ -10,7 +11,7 @@ const config = getConfig();
 const handle = createDb(config.databaseUrl);
 
 function address(seed) {
-  return `G${String(seed).padStart(2, "0")}`;
+  return Keypair.fromRawEd25519Seed(Uint8Array.from({ length: 32 }, () => seed)).publicKey();
 }
 
 const creator = address(1);

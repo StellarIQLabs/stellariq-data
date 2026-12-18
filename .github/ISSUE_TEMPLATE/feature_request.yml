@@ -1,0 +1,48 @@
+name: Feature request
+description: Suggest a new feature or an improvement.
+title: "feat: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Please describe the problem and the change you want.
+        Do not paste private keys, seed phrases, `.env` files or real wallet secrets.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Commit hash or release you are running.
+      placeholder: e.g. main@74cf8d9 or v0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem does this feature solve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: What should happen instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps or example
+      description: Steps that show the current behaviour or a usage example for the request.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or other context
+      description: Relevant logs, screenshots or alternatives you considered. Remove secrets first.
+      render: shell
+    validations:
+      required: false

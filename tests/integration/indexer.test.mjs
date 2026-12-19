@@ -367,4 +367,25 @@ describe("DonationsIndexer", () => {
     assert.equal((await donationRows()).length, 0);
     assert.deepEqual(await store.getCursor(CONTRACT), { cursor: "c1", lastLedger: 500 });
   });
+
+  it("backfill stops at toLedger even when the page contains later events", async () => {
+    const rpc = new ScriptedRpc([
+      page(
+        [
+          campaignCreated(110, 1),
+          donationMade(120, 1, DONOR_A, 1, 10n, 10n),
+          donationMade(250, 1, DONOR_B, 2, 20n, 30n),
+        ],
+        "c1",
+      ),
+    ]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+
+    const result = await indexer.backfill(100, 200);
+
+    assert.equal(result.events, 2, "the ledger 250 event is dropped");
+    assert.equal(result.donationsInserted, 1);
+    assert.deepEqual((await donationRows()).map((r) => r.receipt_id), [1]);
+    assert.equal((await campaignRow(1)).raised, "10");
+  });
 });

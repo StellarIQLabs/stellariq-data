@@ -1,0 +1,15 @@
+indexer:
+  - changed-files:
+      - any-glob-to-any-file: apps/indexer/**
+database:
+  - changed-files:
+      - any-glob-to-any-file: database/**
+protocols:
+  - changed-files:
+      - any-glob-to-any-file: packages/protocols/**
+docs:
+  - changed-files:
+      - any-glob-to-any-file: [docs/**, "*.md"]
+ci:
+  - changed-files:
+      - any-glob-to-any-file: .github/**

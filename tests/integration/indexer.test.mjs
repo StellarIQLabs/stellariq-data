@@ -327,4 +327,26 @@ describe("DonationsIndexer", () => {
     assert.equal((await donationRows()).length, 1);
     assert.deepEqual(errors, [{ message: "redis unavailable", receiptId: 1 }]);
   });
+
+  it("does not reopen a closed campaign when older events are replayed", async () => {
+    const created = campaignCreated(110, 3);
+    const donation = donationMade(120, 3, DONOR_A, 1, 9n, 9n);
+    const closed = campaignClosed(130, 3, 9n);
+    const rpc = new ScriptedRpc([
+      page([created, donation, closed], "c1"),
+      page([closed, donation, created], "c-replay"),
+    ]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+    await indexer.syncOnce();
+    assert.equal((await campaignRow(3)).open, false);
+
+    const replay = await indexer.backfill(100, 200);
+
+    assert.equal(replay.campaignsCreated, 0);
+    assert.equal(replay.donationsInserted, 0);
+    const c = await campaignRow(3);
+    assert.equal(c.open, false, "a replayed campaign_created must not reopen it");
+    assert.equal(c.raised, "9", "totals stay at the largest raised");
+    assert.equal((await donationRows()).length, 1);
+  });
 });

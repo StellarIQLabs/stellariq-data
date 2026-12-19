@@ -11,16 +11,29 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Lint, typecheck, build and test
+    name: Lint, typecheck, build and test (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node-version }}
           cache: npm
+      - run: npm run check:lockfile
       - run: npm ci
       - run: npm run lint
+      - run: npm run format:check
       - run: npm run typecheck
       - run: npm run build
-      - run: npm test
+      - run: npm run test:report
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-node-${{ matrix.node-version }}
+          path: test-report.xml
+          if-no-files-found: warn

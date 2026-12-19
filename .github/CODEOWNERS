@@ -1,0 +1,6 @@
+# Default owners for every file in the repository.
+* @StellarIQLabs
+
+# Data model and migration changes need review from the data maintainers.
+/database/ @StellarIQLabs
+/packages/models/ @StellarIQLabs

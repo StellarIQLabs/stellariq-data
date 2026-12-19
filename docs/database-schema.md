@@ -1,0 +1,52 @@
+# Database schema reference
+
+The indexer stores campaign and donation data in PostgreSQL. Migrations in
+`database/migrations/` are the source of truth; this page is a human-readable
+reference for operators and consumers.
+
+## `campaigns`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | `integer` | Campaign identifier from the contract. |
+| `contract_id` | `text` | Contract that owns the campaign. |
+| `creator` | `text` | Stellar address that created the campaign. |
+| `beneficiary` | `text` | Address receiving campaign funds. |
+| `token` | `text` | Token contract/address used for donations. |
+| `goal` | `numeric(38,0)` | Goal in the token's smallest unit. |
+| `raised` | `numeric(38,0)` | Current total raised in the smallest unit. |
+| `deadline` | `bigint` | Contract deadline value. |
+| `open` | `boolean` | Whether the campaign accepts new donations. |
+| `created_ledger` | `integer` | Ledger where the campaign was created. |
+| `updated_at` | `timestamptz` | Last database update time. |
+
+## `donations`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | `text` | Stable event identifier. |
+| `receipt_id` | `integer` | Contract receipt identifier. |
+| `campaign_id` | `integer` | Referenced campaign. |
+| `donor` | `text` | Donor Stellar address. |
+| `amount` | `numeric(38,0)` | Donation in the token's smallest unit. |
+| `ledger` | `integer` | Ledger containing the donation event. |
+| `tx_hash` | `text` | Transaction hash containing the event. |
+| `raised_after` | `numeric(38,0)` | Campaign total immediately after this donation. |
+| `ledger_closed_at` | `timestamptz` | Close time of the event ledger, when known. |
+| `created_at` | `timestamptz` | Time the row was inserted. |
+
+`campaign_id` references `campaigns.id`. The `(campaign_id, receipt_id DESC)`
+and `donor` indexes support campaign history and donor lookups; `tx_hash` is
+indexed for transaction-level idempotency checks.
+
+## `indexer_state`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `contract_id` | `text` | Primary key for the indexed contract. |
+| `cursor` | `text` | Last event cursor returned by the RPC. |
+| `last_ledger` | `integer` | Highest processed ledger. |
+| `updated_at` | `timestamptz` | Last checkpoint update time. |
+
+The indexer updates this checkpoint after a page is applied. On restart it
+resumes from the saved cursor instead of replaying the entire history.

@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json",
     "check:schema": "npm run build && node scripts/check-schema.mjs",
-    "test": "npm run build && node scripts/check-schema.mjs && node --test $(find tests -name '*.test.mjs')"
+    "test": "npm run build && node scripts/check-schema.mjs && node --test $(find tests -name '*.test.mjs')",
+    "test:report": "node scripts/check-schema.mjs && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-report.xml $(find tests -name '*.test.mjs')"
   },
   "engines": {
     "node": ">=20"

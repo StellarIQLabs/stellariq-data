@@ -349,4 +349,22 @@ describe("DonationsIndexer", () => {
     assert.equal(c.raised, "9", "totals stay at the largest raised");
     assert.equal((await donationRows()).length, 1);
   });
+
+  it("backfill over an empty range stores nothing and leaves the cursor alone", async () => {
+    const rpc = new ScriptedRpc([page([campaignCreated(110, 1)], "c1")]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+    await indexer.syncOnce();
+
+    const result = await indexer.backfill(300, 400);
+
+    assert.deepEqual(result, {
+      campaignsCreated: 0,
+      donationsInserted: 0,
+      campaignsClosed: 0,
+      campaignsSeeded: 0,
+      events: 0,
+    });
+    assert.equal((await donationRows()).length, 0);
+    assert.deepEqual(await store.getCursor(CONTRACT), { cursor: "c1", lastLedger: 500 });
+  });
 });

@@ -23,6 +23,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+      - run: npm run check:lockfile
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check

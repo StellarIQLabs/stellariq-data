@@ -371,4 +371,38 @@ describe("DonationsIndexer", () => {
     assert.equal(await campaignRow(1), undefined);
     assert.equal(await store.getCursor(CONTRACT), null);
   });
+
+  it("stores two campaigns in one page independently", async () => {
+    const rpc = new ScriptedRpc([
+      page(
+        [
+          campaignCreated(110, 1, 100n),
+          campaignCreated(111, 2, 500n),
+          donationMade(120, 1, DONOR_A, 1, 10n, 10n),
+          donationMade(121, 2, DONOR_B, 2, 70n, 70n),
+          donationMade(122, 1, DONOR_B, 3, 5n, 15n),
+        ],
+        "two",
+      ),
+    ]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+
+    const result = await indexer.syncOnce();
+
+    assert.equal(result.campaignsCreated, 2);
+    assert.equal(result.donationsInserted, 3);
+    assert.equal((await campaignRow(1)).raised, "15");
+    assert.equal((await campaignRow(2)).raised, "70");
+    const rows = await db.client.query(
+      "SELECT campaign_id, receipt_id, amount FROM donations ORDER BY receipt_id",
+    );
+    assert.deepEqual(
+      rows.map((r) => [Number(r.campaign_id), Number(r.receipt_id), r.amount]),
+      [
+        [1, 1, "10"],
+        [2, 2, "70"],
+        [1, 3, "5"],
+      ],
+    );
+  });
 });

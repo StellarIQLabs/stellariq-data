@@ -327,4 +327,82 @@ describe("DonationsIndexer", () => {
     assert.equal((await donationRows()).length, 1);
     assert.deepEqual(errors, [{ message: "redis unavailable", receiptId: 1 }]);
   });
+
+  it("stores a page of 1000 donations with the cursor within the time budget", async () => {
+    const events = [campaignCreated(110, 1, 10_000_0000000n)];
+    for (let i = 1; i <= 1000; i += 1) {
+      events.push(donationMade(120 + i, 1, DONOR_A, i, 1n, BigInt(i)));
+    }
+    const rpc = new ScriptedRpc([page(events, "big-page", 2000)]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT, pageSize: 1001 });
+
+    const started = Date.now();
+    const result = await indexer.syncOnce();
+    const elapsed = Date.now() - started;
+
+    assert.equal(result.donationsInserted, 1000);
+    assert.ok(elapsed < 15_000, `1000 donations took ${elapsed} ms`);
+    assert.equal((await donationRows()).length, 1000);
+    assert.equal((await campaignRow(1)).raised, "1000");
+    assert.deepEqual(await store.getCursor(CONTRACT), { cursor: "big-page", lastLedger: 2000 });
+  });
+
+  it("stores none of a large page when the cursor update fails", async () => {
+    const failingCursor = {
+      query: (...args) => db.client.query(...args),
+      transaction: (fn) =>
+        db.client.transaction((tx) =>
+          fn({
+            query: (text, ...rest) =>
+              /INSERT INTO indexer_state/.test(text)
+                ? Promise.reject(new Error("cursor update failed"))
+                : tx.query(text, ...rest),
+          }),
+        ),
+    };
+    const events = [campaignCreated(110, 1)];
+    for (let i = 1; i <= 50; i += 1) events.push(donationMade(120 + i, 1, DONOR_B, i, 1n, BigInt(i)));
+    const rpc = new ScriptedRpc([page(events, "never-saved")]);
+    const indexer = new DonationsIndexer(rpc, new DonationStore(failingCursor), noCampaigns, { contractId: CONTRACT });
+
+    await assert.rejects(() => indexer.syncOnce(), /cursor update failed/);
+
+    assert.equal((await donationRows()).length, 0);
+    assert.equal(await campaignRow(1), undefined);
+    assert.equal(await store.getCursor(CONTRACT), null);
+  });
+
+  it("stores two campaigns in one page independently", async () => {
+    const rpc = new ScriptedRpc([
+      page(
+        [
+          campaignCreated(110, 1, 100n),
+          campaignCreated(111, 2, 500n),
+          donationMade(120, 1, DONOR_A, 1, 10n, 10n),
+          donationMade(121, 2, DONOR_B, 2, 70n, 70n),
+          donationMade(122, 1, DONOR_B, 3, 5n, 15n),
+        ],
+        "two",
+      ),
+    ]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+
+    const result = await indexer.syncOnce();
+
+    assert.equal(result.campaignsCreated, 2);
+    assert.equal(result.donationsInserted, 3);
+    assert.equal((await campaignRow(1)).raised, "15");
+    assert.equal((await campaignRow(2)).raised, "70");
+    const rows = await db.client.query(
+      "SELECT campaign_id, receipt_id, amount FROM donations ORDER BY receipt_id",
+    );
+    assert.deepEqual(
+      rows.map((r) => [Number(r.campaign_id), Number(r.receipt_id), r.amount]),
+      [
+        [1, 1, "10"],
+        [2, 2, "70"],
+        [1, 3, "5"],
+      ],
+    );
+  });
 });

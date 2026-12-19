@@ -216,9 +216,9 @@ every pull request needs.
 See [LICENSE](LICENSE).
 
 
-## Operator and data documentation
+## Indexer operator guides
 
-- [Data model and event flow](docs/data-model.md)
-- [Production deployment](docs/production-deployment.md)
-- [Common SQL queries](docs/sql-queries.md)
-- [Security policy](SECURITY.md)
+- [Batch transaction diagram](docs/indexer-batch-transaction.md)
+- [Campaign raised totals](docs/campaign-raised-total.md)
+- [RPC retention window](docs/rpc-retention.md)
+- [Live donation pub/sub](docs/donations-pubsub.md)

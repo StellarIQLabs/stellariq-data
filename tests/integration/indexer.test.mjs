@@ -327,4 +327,65 @@ describe("DonationsIndexer", () => {
     assert.equal((await donationRows()).length, 1);
     assert.deepEqual(errors, [{ message: "redis unavailable", receiptId: 1 }]);
   });
+
+  it("does not reopen a closed campaign when older events are replayed", async () => {
+    const created = campaignCreated(110, 3);
+    const donation = donationMade(120, 3, DONOR_A, 1, 9n, 9n);
+    const closed = campaignClosed(130, 3, 9n);
+    const rpc = new ScriptedRpc([
+      page([created, donation, closed], "c1"),
+      page([closed, donation, created], "c-replay"),
+    ]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+    await indexer.syncOnce();
+    assert.equal((await campaignRow(3)).open, false);
+
+    const replay = await indexer.backfill(100, 200);
+
+    assert.equal(replay.campaignsCreated, 0);
+    assert.equal(replay.donationsInserted, 0);
+    const c = await campaignRow(3);
+    assert.equal(c.open, false, "a replayed campaign_created must not reopen it");
+    assert.equal(c.raised, "9", "totals stay at the largest raised");
+    assert.equal((await donationRows()).length, 1);
+  });
+
+  it("backfill over an empty range stores nothing and leaves the cursor alone", async () => {
+    const rpc = new ScriptedRpc([page([campaignCreated(110, 1)], "c1")]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+    await indexer.syncOnce();
+
+    const result = await indexer.backfill(300, 400);
+
+    assert.deepEqual(result, {
+      campaignsCreated: 0,
+      donationsInserted: 0,
+      campaignsClosed: 0,
+      campaignsSeeded: 0,
+      events: 0,
+    });
+    assert.equal((await donationRows()).length, 0);
+    assert.deepEqual(await store.getCursor(CONTRACT), { cursor: "c1", lastLedger: 500 });
+  });
+
+  it("backfill stops at toLedger even when the page contains later events", async () => {
+    const rpc = new ScriptedRpc([
+      page(
+        [
+          campaignCreated(110, 1),
+          donationMade(120, 1, DONOR_A, 1, 10n, 10n),
+          donationMade(250, 1, DONOR_B, 2, 20n, 30n),
+        ],
+        "c1",
+      ),
+    ]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+
+    const result = await indexer.backfill(100, 200);
+
+    assert.equal(result.events, 2, "the ledger 250 event is dropped");
+    assert.equal(result.donationsInserted, 1);
+    assert.deepEqual((await donationRows()).map((r) => r.receipt_id), [1]);
+    assert.equal((await campaignRow(1)).raised, "10");
+  });
 });

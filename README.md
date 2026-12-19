@@ -214,3 +214,11 @@ every pull request needs.
 ## License
 
 See [LICENSE](LICENSE).
+
+
+## Operator and data documentation
+
+- [Data model and event flow](docs/data-model.md)
+- [Production deployment](docs/production-deployment.md)
+- [Common SQL queries](docs/sql-queries.md)
+- [Security policy](SECURITY.md)

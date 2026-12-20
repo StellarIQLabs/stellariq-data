@@ -17,8 +17,12 @@ FROM node:20-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 RUN useradd --create-home --uid 10001 stellariq
-COPY --from=build /app/package.json /app/package-lock.json ./
-COPY --from=build /app/node_modules ./node_modules
+COPY package.json package-lock.json ./
+COPY apps/indexer/package.json apps/indexer/
+COPY packages/core/package.json packages/core/
+COPY packages/models/package.json packages/models/
+COPY packages/protocols/package.json packages/protocols/
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/database/migrations ./database/migrations
 USER stellariq

@@ -13,6 +13,26 @@ export interface LedgerInfo {
   closedAt: string;
 }
 
+/** One ledger entry as returned by `getLedgers`. */
+export interface RpcLedger {
+  sequence: number;
+  hash: string;
+  /** Unix timestamp in seconds (string) or ISO-8601 timestamp. */
+  ledgerCloseTime: string;
+}
+
+export interface LedgersPage {
+  ledgers: RpcLedger[];
+  latestLedger: number;
+  oldestLedger: number;
+  cursor: string;
+}
+
+export interface LedgersQuery {
+  startLedger: number;
+  limit?: number;
+}
+
 export interface RpcHealth {
   status: string;
   latestLedger: number;
@@ -43,6 +63,9 @@ export type EventsQuery =
   | { contractId: string; startLedger: number; endLedger?: number; limit?: number }
   | { contractId: string; cursor: string; limit?: number };
 
+/** How long one RPC call may take before it is aborted. */
+export const RPC_TIMEOUT_MS = 30_000;
+
 export class RpcError extends Error {
   constructor(
     readonly method: string,
@@ -66,12 +89,21 @@ export class StellarRpcClient {
   }
 
   private async rpcCall<T>(method: string, params: Record<string, unknown>): Promise<T> {
-    const response = await this.fetchImpl(this.rpcUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: AbortSignal.timeout(30_000),
-    });
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+      });
+    } catch (error) {
+      const name = error instanceof Error ? error.name : "";
+      if (name === "TimeoutError" || name === "AbortError") {
+        throw new RpcError(method, `timed out after ${RPC_TIMEOUT_MS} ms`);
+      }
+      throw error;
+    }
     if (!response.ok) throw new RpcError(method, `HTTP ${response.status}`);
     const body = (await response.json()) as { result?: T; error?: { code?: number; message: string } };
     if (body.error) throw new RpcError(method, body.error.message, body.error.code);
@@ -128,4 +160,85 @@ export class StellarRpcClient {
     if (result.error) return { error: result.error };
     return { retval: result.results?.[0]?.xdr };
   }
+
+  /** Reads ledger metadata starting at `startLedger`. */
+  async getLedgers(query: LedgersQuery): Promise<LedgersPage> {
+    const result = await this.rpcCall<Partial<LedgersPage>>("getLedgers", {
+      startLedger: query.startLedger,
+      pagination: { limit: query.limit ?? 1 },
+    });
+    return {
+      ledgers: result.ledgers ?? [],
+      cursor: result.cursor ?? "",
+      latestLedger: result.latestLedger ?? 0,
+      oldestLedger: result.oldestLedger ?? 0,
+    };
+  }
+
+  /**
+   * Returns the earliest retained ledger whose close time is at or after `date`.
+   * Uses `getLedgers` with binary search over the RPC retention window, falling
+   * back to `getLatestLedger` and the 5-second average close time if `getLedgers`
+   * is unavailable.
+   */
+  async ledgerAtOrAfter(date: Date | string): Promise<number> {
+    const targetMs = (date instanceof Date ? date : new Date(date)).getTime();
+    if (Number.isNaN(targetMs)) {
+      throw new Error(`Invalid date for ledgerAtOrAfter: ${String(date)}`);
+    }
+
+    const { oldestLedger, latestLedger } = await this.getHealth();
+    if (oldestLedger >= latestLedger) return latestLedger;
+
+    const closeTimeMs = async (seq: number): Promise<number> => {
+      const page = await this.getLedgers({ startLedger: seq, limit: 1 });
+      const ledger = page.ledgers[0];
+      if (!ledger) {
+        throw new RpcError("getLedgers", `no ledger returned for sequence ${seq}`);
+      }
+      return parseCloseTimeMs(ledger.ledgerCloseTime);
+    };
+
+    try {
+      const oldestMs = await closeTimeMs(oldestLedger);
+      if (targetMs <= oldestMs) return oldestLedger;
+
+      const latestMs = await closeTimeMs(latestLedger);
+      if (targetMs >= latestMs) return latestLedger;
+
+      // Invariant: closeTime(lo) < targetMs < closeTime(hi)
+      let lo = oldestLedger;
+      let hi = latestLedger;
+      while (lo + 1 < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        const midMs = await closeTimeMs(mid);
+        if (midMs < targetMs) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      return hi;
+    } catch (err) {
+      if (!(err instanceof RpcError)) throw err;
+      const latest = await this.getLatestLedger();
+      const latestMs = parseCloseTimeMs(latest.closedAt);
+      const diffLedgers = Math.floor((latestMs - targetMs) / AVG_LEDGER_CLOSE_MS);
+      const estimated = latest.sequence - diffLedgers;
+      return Math.max(oldestLedger, Math.min(latestLedger, estimated));
+    }
+  }
+}
+
+const AVG_LEDGER_CLOSE_MS = 5_000;
+
+function parseCloseTimeMs(value: string): number {
+  if (/^\d+$/.test(value)) {
+    return Number(value) * 1000;
+  }
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) {
+    throw new Error(`Invalid ledger close time: ${value}`);
+  }
+  return ms;
 }

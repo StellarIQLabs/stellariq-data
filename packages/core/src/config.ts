@@ -11,6 +11,8 @@ export interface DataLayerConfig {
   donationsContractId: string;
   /** First ledger to read when the indexer has no saved cursor. */
   indexerStartLedger: number | undefined;
+  /** Alternative to indexerStartLedger: resolve the first ledger at or after this ISO date. */
+  indexerStartDate: Date | undefined;
   /** Delay between polls once the indexer has caught up. */
   indexerPollMs: number;
   indexerPort: number;
@@ -35,7 +37,22 @@ function optionalInt(name: string): number | undefined {
   return n;
 }
 
+function optionalDate(name: string): Date | undefined {
+  const value = process.env[name];
+  if (value === undefined || value === "") return undefined;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error(`${name} must be a valid ISO date, got "${value}"`);
+  }
+  return parsed;
+}
+
 export function getConfig(): DataLayerConfig {
+  const indexerStartLedger = optionalInt("INDEXER_START_LEDGER");
+  const indexerStartDate = optionalDate("INDEXER_START_DATE");
+  if (indexerStartLedger !== undefined && indexerStartDate !== undefined) {
+    throw new Error("Cannot set both INDEXER_START_LEDGER and INDEXER_START_DATE");
+  }
   return {
     databaseUrl: required("DATABASE_URL", "postgres://stellariq:stellariq@localhost:5432/stellariq"),
     redisUrl: required("REDIS_URL", "redis://localhost:6379"),
@@ -46,7 +63,8 @@ export function getConfig(): DataLayerConfig {
       "DONATIONS_CONTRACT_ID",
       "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX",
     ),
-    indexerStartLedger: optionalInt("INDEXER_START_LEDGER"),
+    indexerStartLedger,
+    indexerStartDate,
     indexerPollMs: Number(required("INDEXER_POLL_MS", "5000")),
     indexerPort: Number(required("INDEXER_PORT", "4101")),
     logLevel: required("LOG_LEVEL", "info"),

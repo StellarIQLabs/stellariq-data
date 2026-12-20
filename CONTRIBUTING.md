@@ -160,6 +160,18 @@ The command runs the migrations first and inserts two sample campaigns and three
 It is safe to run repeatedly because campaign and donation identifiers are idempotent. Never
 run it against a production database; use a local `DATABASE_URL` from `.env`.
 
+## Dependency audit failures
+
+The `npm audit (high severity)` job runs `npm audit --audit-level=high` and is
+not a required check. If it fails on your pull request:
+
+1. Run `npm audit` locally to see which advisory and which package is affected.
+2. If the advisory is in a package you did not touch, leave it alone and mention
+   it in the pull request. Open a separate issue for the upgrade.
+3. If your change introduced it, move to a patched version with
+   `npm update <package>` and commit the updated `package-lock.json`.
+4. Do not add `npm audit fix --force` or ignore rules to make the job pass.
+
 ## Documentation changes
 
 Event support belongs in `docs/adding-contract-events.md`. Keep that guide updated when the

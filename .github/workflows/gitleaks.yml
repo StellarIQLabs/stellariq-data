@@ -1,0 +1,27 @@
+name: Secret scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: Gitleaks (pull request commits)
+    runs-on: ubuntu-latest
+    # Fork pull requests get no repository secrets, and this job uses none.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan the commits in this pull request
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            -e BASE_SHA -e HEAD_SHA \
+            --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.21.2 \
+            -c 'git config --global --add safe.directory /repo && gitleaks git /repo --log-opts="--no-merges $BASE_SHA..$HEAD_SHA" --redact --verbose'

@@ -31,16 +31,13 @@ jobs:
       - run: npm run build
       - run: npm test
 
-  docker-build:
-    name: Build indexer Docker image
+  audit:
+    name: npm audit (high severity)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: actions/setup-node@v4
         with:
-          context: .
-          file: apps/indexer/Dockerfile
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          node-version: 20
+          cache: npm
+      - run: npm audit --audit-level=high

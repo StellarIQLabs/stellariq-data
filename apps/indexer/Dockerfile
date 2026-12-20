@@ -21,6 +21,8 @@ COPY --from=build /app/package.json /app/package-lock.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/database/migrations ./database/migrations
+# Non-root user. The indexer writes nothing to disk, so the image also runs
+# with `docker run --read-only --tmpfs /tmp`.
 USER stellariq
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "import('node:fs').then((fs) => fs.promises.access('/app/dist/apps/indexer/src/index.js'))"

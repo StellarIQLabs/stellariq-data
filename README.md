@@ -202,6 +202,17 @@ node scripts/backfill.mjs <from> <to>   # re-read a ledger range
 npm run dev                             # rebuild and restart the indexer on changes
 ```
 
+### Docker image
+
+The indexer image runs as the non-root user `stellariq` (uid 10001) and works
+with a read-only root filesystem. `DATABASE_URL` must point at a reachable
+Postgres:
+
+```bash
+docker build -f apps/indexer/Dockerfile -t stellariq-indexer .
+docker run --read-only --tmpfs /tmp --env-file .env stellariq-indexer
+```
+
 How it works, what it guarantees and its limits:
 [`docs/indexing.md`](docs/indexing.md). Common operator questions:
 [`docs/faq.md`](docs/faq.md). For symptoms and fixes, see

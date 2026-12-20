@@ -1,5 +1,10 @@
 # stellariq-data
 
+[![CI](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/ci.yml/badge.svg)](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/ci.yml)
+[![Secret scan](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/gitleaks.yml/badge.svg)](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/gitleaks.yml)
+[![Labeler](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/labeler.yml/badge.svg)](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/labeler.yml)
+[![Stale](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/stale.yml/badge.svg)](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/stale.yml)
+
 Data layer for **StellarIQ Give**, transparent charity donations on Stellar.
 It reads the events published by the
 [donations contract](https://github.com/StellarIQLabs/stellariq-contract) and

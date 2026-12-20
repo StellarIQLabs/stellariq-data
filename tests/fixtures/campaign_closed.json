@@ -1,0 +1,19 @@
+{
+  "latestLedger": 6350769,
+  "cursor": "0006350300000000001-0000000001",
+  "events": [
+    {
+      "id": "0006350300000000001-0000000001",
+      "type": "contract",
+      "ledger": 6350300,
+      "ledgerClosedAt": "2026-12-19T12:16:40Z",
+      "contractId": "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX",
+      "txHash": "c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2",
+      "topic": [
+        "AAAADwAAAA9jYW1wYWlnbl9jbG9zZWQA",
+        "AAAAAwAAAAE="
+      ],
+      "value": "AAAAEQAAAAEAAAACAAAADwAAAAZyYWlzZWQAAAAAAAoAAAAAAAAAAAAAAAJUC+QAAAAADwAAAAd2ZXJzaW9uAAAAAAMAAAAB"
+    }
+  ]
+}

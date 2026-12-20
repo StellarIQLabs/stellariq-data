@@ -39,11 +39,17 @@ export interface CampaignClosedRecord {
   txHash: string;
 }
 
+export type IgnoreReasonCode =
+  | "not_donations_contract"
+  | "unknown_event"
+  | "malformed"
+  | "unsupported_version";
+
 export type DonationDecodeResult =
   | { kind: "campaign_created"; record: CampaignCreatedRecord }
   | { kind: "donation"; record: DonationRecord }
   | { kind: "campaign_closed"; record: CampaignClosedRecord }
-  | { kind: "ignored"; reason: string };
+  | { kind: "ignored"; reasonCode: IgnoreReasonCode; reason: string };
 
 type DataMap = Record<string, unknown>;
 
@@ -84,6 +90,59 @@ function topic(topics: unknown[], index: number, key: string): unknown {
   return value;
 }
 
+/** Decodes a `campaign_created` event payload into a normalized record. */
+export function decodeCampaignCreated(
+  topics: unknown[],
+  data: DataMap,
+  event: RawEvent
+): CampaignCreatedRecord {
+  return {
+    campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
+    creator: String(field(data, "creator")),
+    beneficiary: String(field(data, "beneficiary")),
+    token: String(field(data, "token")),
+    goal: intString(field(data, "goal"), "goal"),
+    deadline: toNumber(field(data, "deadline"), "deadline"),
+    ledger: event.ledger,
+    txHash: event.txHash
+  };
+}
+
+/** Decodes a `donation_made` event payload into a normalized record. */
+export function decodeDonationMade(
+  contractId: string,
+  topics: unknown[],
+  data: DataMap,
+  event: RawEvent
+): DonationRecord {
+  const receiptId = toNumber(field(data, "receipt_id"), "receipt_id");
+  return {
+    id: `${contractId}:${receiptId}`,
+    receiptId,
+    campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
+    donor: String(topic(topics, 1, "donor")),
+    amount: intString(field(data, "amount"), "amount"),
+    raisedAfter: intString(field(data, "raised"), "raised"),
+    ledger: event.ledger,
+    ledgerClosedAt: event.ledgerClosedAt ?? null,
+    txHash: event.txHash
+  };
+}
+
+/** Decodes a `campaign_closed` event payload into a normalized record. */
+export function decodeCampaignClosed(
+  topics: unknown[],
+  data: DataMap,
+  event: RawEvent
+): CampaignClosedRecord {
+  return {
+    campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
+    raised: intString(field(data, "raised"), "raised"),
+    ledger: event.ledger,
+    txHash: event.txHash
+  };
+}
+
 export class DonationsDecoder {
   readonly protocol = DONATIONS_PROTOCOL;
 
@@ -95,7 +154,11 @@ export class DonationsDecoder {
 
   decode(event: RawEvent): DonationDecodeResult {
     if (!this.canDecode(event)) {
-      return { kind: "ignored", reason: "not the donations contract" };
+      return {
+        kind: "ignored",
+        reasonCode: "not_donations_contract",
+        reason: "not the donations contract"
+      };
     }
     const [name, ...topics] = event.topics;
     const data = (event.data ?? {}) as DataMap;
@@ -103,56 +166,42 @@ export class DonationsDecoder {
       if (KNOWN_EVENTS.has(String(name))) {
         const version = toNumber(field(data, "version"), "version");
         if (!SUPPORTED_DONATION_EVENT_VERSIONS.includes(version)) {
-          return { kind: "ignored", reason: `unsupported version ${version} for ${String(name)}` };
+          return {
+            kind: "ignored",
+            reasonCode: "unsupported_version",
+            reason: `unsupported version ${version} for ${String(name)}`
+          };
         }
       }
       switch (name) {
         case "campaign_created":
           return {
             kind: "campaign_created",
-            record: {
-              campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
-              creator: String(field(data, "creator")),
-              beneficiary: String(field(data, "beneficiary")),
-              token: String(field(data, "token")),
-              goal: intString(field(data, "goal"), "goal"),
-              deadline: toNumber(field(data, "deadline"), "deadline"),
-              ledger: event.ledger,
-              txHash: event.txHash,
-            },
+            record: decodeCampaignCreated(topics, data, event)
           };
-        case "donation_made": {
-          const receiptId = toNumber(field(data, "receipt_id"), "receipt_id");
+        case "donation_made":
           return {
             kind: "donation",
-            record: {
-              id: `${this.contractId}:${receiptId}`,
-              receiptId,
-              campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
-              donor: String(topic(topics, 1, "donor")),
-              amount: intString(field(data, "amount"), "amount"),
-              raisedAfter: intString(field(data, "raised"), "raised"),
-              ledger: event.ledger,
-              ledgerClosedAt: event.ledgerClosedAt ?? null,
-              txHash: event.txHash,
-            },
+            record: decodeDonationMade(this.contractId, topics, data, event)
           };
-        }
         case "campaign_closed":
           return {
             kind: "campaign_closed",
-            record: {
-              campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
-              raised: intString(field(data, "raised"), "raised"),
-              ledger: event.ledger,
-              txHash: event.txHash,
-            },
+            record: decodeCampaignClosed(topics, data, event)
           };
         default:
-          return { kind: "ignored", reason: `unknown event "${String(name)}"` };
+          return {
+            kind: "ignored",
+            reasonCode: "unknown_event",
+            reason: `unknown event "${String(name)}"`
+          };
       }
     } catch (err) {
-      return { kind: "ignored", reason: `malformed ${String(name)}: ${(err as Error).message}` };
+      return {
+        kind: "ignored",
+        reasonCode: "malformed",
+        reason: `malformed ${String(name)}: ${(err as Error).message}`
+      };
     }
   }
 }

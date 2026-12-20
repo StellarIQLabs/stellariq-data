@@ -1,0 +1,1 @@
+ALTER TABLE donations ALTER COLUMN receipt_id TYPE BIGINT;

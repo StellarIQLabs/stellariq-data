@@ -242,14 +242,14 @@ describe("DonationsIndexer", () => {
     assert.deepEqual(published, [
       {
         campaignId: 1,
-        receiptId: 1,
+        receiptId: "1",
         donor: DONOR_A,
         amount: "300000000",
         txHash: ev1.txHash,
       },
       {
         campaignId: 1,
-        receiptId: 2,
+        receiptId: "2",
         donor: DONOR_B,
         amount: "700000000",
         txHash: ev2.txHash,
@@ -325,7 +325,7 @@ describe("DonationsIndexer", () => {
 
     assert.equal(result.donationsInserted, 1);
     assert.equal((await donationRows()).length, 1);
-    assert.deepEqual(errors, [{ message: "redis unavailable", receiptId: 1 }]);
+    assert.deepEqual(errors, [{ message: "redis unavailable", receiptId: "1" }]);
   });
 
   it("stores a page of 1000 donations with the cursor within the time budget", async () => {

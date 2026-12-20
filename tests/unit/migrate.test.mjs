@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { runMigrations } from "../../dist/database/migrate.js";
+import { fileURLToPath } from "node:url";
+import { resetDatabase, runMigrations } from "../../dist/database/migrate.js";
 import { createTestDb } from "../helpers/pglite.mjs";
 
 describe("runMigrations", () => {
@@ -22,8 +23,36 @@ describe("runMigrations", () => {
       const names = tables.map((r) => r.table_name);
       assert.ok(names.includes("campaigns"));
       assert.ok(names.includes("donations"));
+      await assert.rejects(client.query("INSERT INTO campaigns (id, contract_id, creator, beneficiary, token, goal, deadline, created_ledger) VALUES (0, 'c', 'a', 'b', 't', 1, 1, 1)"));
+      await assert.rejects(client.query("INSERT INTO campaigns (id, contract_id, creator, beneficiary, token, goal, deadline, created_ledger) VALUES (1, 'c', 'a', 'b', 't', 0, 1, 1)"));
+      await client.query("INSERT INTO campaigns (id, contract_id, creator, beneficiary, token, goal, deadline, created_ledger) VALUES (1, 'c', 'a', 'b', 't', 1, 1, 1)");
+      await assert.rejects(client.query("INSERT INTO donations (id, receipt_id, campaign_id, donor, amount, ledger, tx_hash) VALUES ('d', 1, 1, 'a', 0, 1, 'tx')"));
+      await client.query("INSERT INTO donations (id, receipt_id, campaign_id, donor, amount, ledger, tx_hash) VALUES ('large', 9007199254740993, 1, 'a', 1, 1, 'tx')");
+      const [large] = await client.query("SELECT receipt_id::text AS receipt_id FROM donations WHERE id = 'large'");
+      assert.equal(large.receipt_id, "9007199254740993");
     } finally {
       await close();
     }
+  });
+
+  it("rolls back all statements in a failed migration", async () => {
+    const { client, close } = await createTestDb();
+    try {
+      await assert.rejects(runMigrations(client, fileURLToPath(new URL("../fixtures/failing-migrations/", import.meta.url))));
+      const tables = await client.query("SELECT table_name FROM information_schema.tables WHERE table_name = 'partial_migration'");
+      const rows = await client.query("SELECT name FROM schema_migrations");
+      assert.deepEqual(tables, []);
+      assert.deepEqual(rows, []);
+    } finally { await close(); }
+  });
+
+  it("resets the schema and refuses reset in production", async () => {
+    const { client, close } = await createTestDb();
+    try {
+      await runMigrations(client);
+      await assert.rejects(resetDatabase(client, "production"), /disabled in production/);
+      await resetDatabase(client, "test");
+      assert.deepEqual(await client.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'campaigns'"), []);
+    } finally { await close(); }
   });
 });

@@ -21,6 +21,7 @@ services:
       retries: 10
 
   indexer:
+    profiles: ["app"]
     build: { context: ., dockerfile: apps/indexer/Dockerfile }
     env_file: .env.example
     environment:

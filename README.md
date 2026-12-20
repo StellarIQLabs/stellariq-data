@@ -75,6 +75,10 @@ npm run lint && npm run typecheck && npm test
 docker compose up -d redis
 ```
 
+`docker compose up` starts Postgres and Redis. The indexer sits behind the
+`app` profile, so `docker compose --profile app up` starts all three and waits
+for Postgres and Redis to be healthy before the indexer starts.
+
 `npm run setup` copies `.env.example` to `.env` if it is missing, installs the
 workspace, starts Postgres and applies the database migrations. It is safe to
 run more than once.

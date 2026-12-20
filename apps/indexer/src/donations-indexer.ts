@@ -162,6 +162,8 @@ export class DonationsIndexer {
     const created = new Set<number>();
     const referenced = new Set<number>();
     for (const r of results) {
+      // Allowlist events are contract-wide and reference no campaign.
+      if (r.kind === "token_allowed" || r.kind === "token_disallowed") continue;
       if (r.kind === "campaign_created") created.add(r.record.campaignId);
       else if (!created.has(r.record.campaignId)) referenced.add(r.record.campaignId);
     }

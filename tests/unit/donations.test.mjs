@@ -37,6 +37,57 @@ describe("donations decoder", () => {
     assert.equal(res.record.campaignId, 3);
   });
 
+  it("decodes the optional donor memo", () => {
+    const data = { receipt_id: 7n, amount: 1n, raised: 1n, version: 1 };
+    const withMemo = decoder.decode(ev(["donation_made", 1, "GDONOR"], { ...data, memo: "for the school roof" }));
+    assert.equal(withMemo.kind, "donation");
+    assert.equal(withMemo.record.memo, "for the school roof");
+    const without = decoder.decode(ev(["donation_made", 1, "GDONOR"], data));
+    assert.equal(without.kind, "donation");
+    assert.equal("memo" in without.record, false);
+    const nullMemo = decoder.decode(ev(["donation_made", 1, "GDONOR"], { ...data, memo: null }));
+    assert.equal(nullMemo.kind, "donation");
+    assert.equal(nullMemo.record.memo, undefined);
+    const badMemo = decoder.decode(ev(["donation_made", 1, "GDONOR"], { ...data, memo: 5 }));
+    assert.equal(badMemo.kind, "ignored");
+    assert.match(badMemo.reason, /field "memo" is not a string/);
+  });
+
+  it("decodes goal_reached", () => {
+    const res = decoder.decode(ev(["goal_reached", 4], { raised: 1000000000n, goal: 900000000n, version: 1 }));
+    assert.deepEqual(res, {
+      kind: "goal_reached",
+      record: { campaignId: 4, raised: "1000000000", goal: "900000000", ledger: 42, txHash: "tx1" },
+    });
+  });
+
+  it("treats goal_reached with missing fields as malformed", () => {
+    for (const [topics, data, reason] of [
+      [["goal_reached", 4], { goal: 1n, version: 1 }, /missing field "raised"/],
+      [["goal_reached", 4], { raised: 1n, version: 1 }, /missing field "goal"/],
+      [["goal_reached"], { raised: 1n, goal: 1n, version: 1 }, /missing topic "campaign_id"/],
+      [["goal_reached", 4], { raised: 1n, goal: 1n }, /missing field "version"/],
+    ]) {
+      const res = decoder.decode(ev(topics, data));
+      assert.equal(res.kind, "ignored");
+      assert.match(res.reason, /malformed goal_reached/);
+      assert.match(res.reason, reason);
+    }
+  });
+
+  it("decodes token_allowed and token_disallowed", () => {
+    for (const name of ["token_allowed", "token_disallowed"]) {
+      assert.deepEqual(decoder.decode(ev([name, "CTOKEN"], { version: 1 })), {
+        kind: name,
+        record: { token: "CTOKEN", ledger: 42, txHash: "tx1" },
+      });
+      assert.equal(decoder.decode(ev([name], { token: "CDATA", version: 1 })).record.token, "CDATA");
+      const missing = decoder.decode(ev([name], { version: 1 }));
+      assert.equal(missing.kind, "ignored");
+      assert.match(missing.reason, /missing field "token"/);
+    }
+  });
+
   it("ignores other contracts, unknown and malformed events", () => {
     assert.equal(decoder.decode(ev(["donation_made", 1, "G"], {}, "COTHER")).kind, "ignored");
     assert.equal(decoder.decode(ev(["swap"], {})).kind, "ignored");

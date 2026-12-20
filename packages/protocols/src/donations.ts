@@ -1,6 +1,7 @@
 // StellarIQ Give donations contract decoder. Turns `campaign_created`,
-// `donation_made` and `campaign_closed` events into normalized records the
-// indexer stores and the analytics engine aggregates per campaign.
+// `donation_made`, `campaign_closed`, `goal_reached`, `token_allowed` and
+// `token_disallowed` events into normalized records the indexer stores and
+// the analytics engine aggregates per campaign.
 //
 // Soroban `#[contractevent]` layout: topics[0] is the event name, followed by
 // the fields marked `#[topic]`; the remaining fields arrive as a data map.
@@ -27,6 +28,8 @@ export interface DonationRecord {
   donor: string;
   amount: string;
   raisedAfter: string;
+  /** Donor memo, present only on events emitted after the contract added it. */
+  memo?: string;
   ledger: number;
   ledgerClosedAt: string | null;
   txHash: string;
@@ -39,10 +42,27 @@ export interface CampaignClosedRecord {
   txHash: string;
 }
 
+export interface GoalReachedRecord {
+  campaignId: number;
+  raised: string;
+  goal: string;
+  ledger: number;
+  txHash: string;
+}
+
+export interface TokenAllowlistRecord {
+  token: string;
+  ledger: number;
+  txHash: string;
+}
+
 export type DonationDecodeResult =
   | { kind: "campaign_created"; record: CampaignCreatedRecord }
   | { kind: "donation"; record: DonationRecord }
   | { kind: "campaign_closed"; record: CampaignClosedRecord }
+  | { kind: "goal_reached"; record: GoalReachedRecord }
+  | { kind: "token_allowed"; record: TokenAllowlistRecord }
+  | { kind: "token_disallowed"; record: TokenAllowlistRecord }
   | { kind: "ignored"; reason: string };
 
 type DataMap = Record<string, unknown>;
@@ -73,7 +93,26 @@ function toNumber(value: unknown, key: string): number {
 /** Event schema versions this decoder understands (EVENT_SCHEMA_VERSION in the contract). */
 export const SUPPORTED_DONATION_EVENT_VERSIONS: readonly number[] = [1];
 
-const KNOWN_EVENTS = new Set(["campaign_created", "donation_made", "campaign_closed"]);
+const KNOWN_EVENTS = new Set([
+  "campaign_created",
+  "donation_made",
+  "campaign_closed",
+  "goal_reached",
+  "token_allowed",
+  "token_disallowed",
+]);
+
+/** Optional string field: absent or null means not set. */
+function optionalString(data: DataMap, key: string): string | undefined {
+  const value = data[key];
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    throw new Error(`field "${key}" is not a string`);
+  }
+  return value;
+}
 
 /** A `#[topic]` field; missing or empty topics make the event malformed. */
 function topic(topics: unknown[], index: number, key: string): unknown {
@@ -123,6 +162,7 @@ export class DonationsDecoder {
           };
         case "donation_made": {
           const receiptId = toNumber(field(data, "receipt_id"), "receipt_id");
+          const memo = optionalString(data, "memo");
           return {
             kind: "donation",
             record: {
@@ -132,6 +172,7 @@ export class DonationsDecoder {
               donor: String(topic(topics, 1, "donor")),
               amount: intString(field(data, "amount"), "amount"),
               raisedAfter: intString(field(data, "raised"), "raised"),
+              ...(memo === undefined ? {} : { memo }),
               ledger: event.ledger,
               ledgerClosedAt: event.ledgerClosedAt ?? null,
               txHash: event.txHash,
@@ -148,6 +189,23 @@ export class DonationsDecoder {
               txHash: event.txHash,
             },
           };
+        case "goal_reached":
+          return {
+            kind: "goal_reached",
+            record: {
+              campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
+              raised: intString(field(data, "raised"), "raised"),
+              goal: intString(field(data, "goal"), "goal"),
+              ledger: event.ledger,
+              txHash: event.txHash,
+            },
+          };
+        case "token_allowed":
+        case "token_disallowed": {
+          // The token is a `#[topic]` in the contract; fall back to the data map.
+          const record = { token: String(topics[0] ?? field(data, "token")), ledger: event.ledger, txHash: event.txHash };
+          return name === "token_allowed" ? { kind: "token_allowed", record } : { kind: "token_disallowed", record };
+        }
         default:
           return { kind: "ignored", reason: `unknown event "${String(name)}"` };
       }

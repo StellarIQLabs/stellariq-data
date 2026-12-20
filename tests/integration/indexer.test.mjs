@@ -79,7 +79,7 @@ describe("DonationsIndexer", () => {
 
     assert.deepEqual(rpc.queries[0], { contractId: CONTRACT, startLedger: 100, limit: 100 });
     assert.equal(result.events, 4);
-    assert.equal(result.ignored, 1, "goal_reached is not stored yet");
+    assert.equal(result.ignored, 0, "goal_reached is decoded, not ignored");
     assert.equal(result.campaignsCreated, 1);
     assert.equal(result.donationsInserted, 2);
     assert.equal(result.caughtUp, true);

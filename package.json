@@ -11,21 +11,14 @@
   "scripts": {
     "prepare": "husky",
     "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "check:lockfile": "node scripts/check-lockfile.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json",
     "dev": "npm run build && (tsc --watch --preserveWatchOutput & node --watch dist/apps/indexer/src/index.js)",
     "check:schema": "npm run build && node scripts/check-schema.mjs",
     "test": "npm run build && node scripts/check-schema.mjs && node --test $(find tests -name '*.test.mjs')",
-    "setup": "node scripts/setup.mjs"
-  },
-  "lint-staged": {
-    "*.{ts,js,mjs,cjs}": [
-      "prettier --write",
-      "eslint --fix"
-    ],
-    "*.{json,md,yml,yaml}": [
-      "prettier --write"
-    ]
+    "test:report": "node scripts/check-schema.mjs && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-report.xml $(find tests -name '*.test.mjs')"
   },
   "engines": {
     "node": ">=20"

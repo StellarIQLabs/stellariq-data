@@ -5,6 +5,7 @@ build/
 .env
 .env.local
 coverage/
+test-report.xml
 *.log
 .DS_Store
 data/

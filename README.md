@@ -99,6 +99,7 @@ Defaults, accepted values, and effects for every setting:
 | Script | What it does |
 | --- | --- |
 | `npm run build` | compile to `dist/` |
+| `npm run dev` | rebuild with `tsc --watch` and restart the indexer with `node --watch` |
 | `npm run typecheck` | `tsc --noEmit` over the workspace |
 | `npm run lint` | ESLint |
 | `npm run check:schema` | build, then compare migrated PGlite tables and columns with Drizzle models |
@@ -193,6 +194,7 @@ Tips:
 npm run build
 node dist/apps/indexer/src/index.js     # migrates, then follows the contract
 node scripts/backfill.mjs <from> <to>   # re-read a ledger range
+npm run dev                             # rebuild and restart the indexer on changes
 ```
 
 How it works, what it guarantees and its limits:

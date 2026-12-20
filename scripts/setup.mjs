@@ -1,7 +1,7 @@
 // Prepares a local development workspace in one command.
 // 1. Copy .env.example to .env if it is missing.
 // 2. Install dependencies with `npm install`.
-// 3. Start Postgres with `docker compose up -d --wait postgres`.
+// 3. Start Postgres with `docker compose up -d postgres`, waiting until healthy.
 // 4. Build the workspace with `npm run build` and apply migrations with
 //    `node dist/database/migrate.js`.
 // Safe to run repeatedly.

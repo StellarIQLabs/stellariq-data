@@ -5,7 +5,7 @@
 // The cursor is saved in the same transaction as the rows it covers, so the
 // indexer resumes exactly where it stopped. Replays are harmless because
 // donations are keyed by receipt id.
-import { DonationsDecoder, type DonationDecodeResult } from "../../../packages/protocols/src/donations.js";
+import { DonationsDecoder, type DonationDecodeResult, type IgnoreReasonCode } from "../../../packages/protocols/src/donations.js";
 import type { CampaignSource, ChainCampaign } from "./contract-reader.js";
 import { RpcError, type EventsPage, type StellarRpcClient } from "./rpc.js";
 import type { ApplyStats, DonationStore } from "./store.js";
@@ -24,6 +24,7 @@ export interface IndexerOptions {
 export interface SyncResult extends ApplyStats {
   events: number;
   ignored: number;
+  ignoredByReason: Partial<Record<IgnoreReasonCode, number>>;
   lastLedger: number;
   /** True when the page was not full, so there is nothing more to read right now. */
   caughtUp: boolean;
@@ -73,7 +74,7 @@ export class DonationsIndexer {
     const full = page.events.length >= this.pageSize;
     const lastEventLedger = page.events.reduce((max, e) => Math.max(max, e.ledger), 0);
     const lastLedger = full ? lastEventLedger : Math.max(page.latestLedger, lastEventLedger);
-    const { applicable, ignored } = this.decode(page);
+    const { applicable, ignored, ignoredByReason } = this.decode(page);
     const seeded = await this.seedMissingCampaigns(applicable);
     const stats = await this.store.applyBatch(contractId, applicable, seeded, {
       cursor: page.cursor || saved?.cursor || null,
@@ -85,7 +86,14 @@ export class DonationsIndexer {
           `${stats.campaignsCreated} new campaigns, ${stats.campaignsSeeded} filled from contract state`,
       );
     }
-    return { ...stats, events: page.events.length, ignored, lastLedger, caughtUp: !full };
+    const notableIgnored = Object.entries(ignoredByReason).filter(
+      ([code, count]) => code !== "unknown_event" && (count ?? 0) > 0
+    );
+    if (notableIgnored.length > 0) {
+      const summary = notableIgnored.map(([code, count]) => `${code}=${count}`).join(", ");
+      this.logger.info(`ledger ${lastLedger}: ignored events (${summary})`);
+    }
+    return { ...stats, events: page.events.length, ignored, ignoredByReason, lastLedger, caughtUp: !full };
   }
 
   /**
@@ -142,19 +150,25 @@ export class DonationsIndexer {
     }
   }
 
-  private decode(page: EventsPage): { applicable: Applicable[]; ignored: number } {
+  private decode(page: EventsPage): {
+    applicable: Applicable[];
+    ignored: number;
+    ignoredByReason: Partial<Record<IgnoreReasonCode, number>>;
+  } {
     const applicable: Applicable[] = [];
+    const ignoredByReason: Partial<Record<IgnoreReasonCode, number>> = {};
     let ignored = 0;
     for (const event of page.events) {
       const result = this.decoder.decode(toRawEvent(event));
       if (result.kind === "ignored") {
         ignored += 1;
+        ignoredByReason[result.reasonCode] = (ignoredByReason[result.reasonCode] ?? 0) + 1;
         this.logger.debug(`ignored event ${event.id}: ${result.reason}`);
       } else {
         applicable.push(result);
       }
     }
-    return { applicable, ignored };
+    return { applicable, ignored, ignoredByReason };
   }
 
   /** Reads campaigns referenced in this batch that have no row and no creation event in it. */
@@ -162,6 +176,8 @@ export class DonationsIndexer {
     const created = new Set<number>();
     const referenced = new Set<number>();
     for (const r of results) {
+      // Allowlist events are contract-wide and reference no campaign.
+      if (r.kind === "token_allowed" || r.kind === "token_disallowed") continue;
       if (r.kind === "campaign_created") created.add(r.record.campaignId);
       else if (!created.has(r.record.campaignId)) referenced.add(r.record.campaignId);
     }

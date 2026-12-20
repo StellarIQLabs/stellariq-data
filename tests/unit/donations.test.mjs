@@ -4,6 +4,9 @@ import {
   DonationsDecoder,
   SUPPORTED_DONATION_EVENT_VERSIONS,
   aggregateDonations,
+  decodeCampaignClosed,
+  decodeCampaignCreated,
+  decodeDonationMade
 } from "../../dist/packages/protocols/src/donations.js";
 
 const CONTRACT = "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX";
@@ -37,12 +40,85 @@ describe("donations decoder", () => {
     assert.equal(res.record.campaignId, 3);
   });
 
-  it("ignores other contracts, unknown and malformed events", () => {
-    assert.equal(decoder.decode(ev(["donation_made", 1, "G"], {}, "COTHER")).kind, "ignored");
-    assert.equal(decoder.decode(ev(["swap"], {})).kind, "ignored");
-    const bad = decoder.decode(ev(["donation_made", 1, "G"], { amount: "abc", receipt_id: 1, raised: 1 }));
+  it("decodes the optional donor memo", () => {
+    const data = { receipt_id: 7n, amount: 1n, raised: 1n, version: 1 };
+    const withMemo = decoder.decode(ev(["donation_made", 1, "GDONOR"], { ...data, memo: "for the school roof" }));
+    assert.equal(withMemo.kind, "donation");
+    assert.equal(withMemo.record.memo, "for the school roof");
+    const without = decoder.decode(ev(["donation_made", 1, "GDONOR"], data));
+    assert.equal(without.kind, "donation");
+    assert.equal("memo" in without.record, false);
+    const nullMemo = decoder.decode(ev(["donation_made", 1, "GDONOR"], { ...data, memo: null }));
+    assert.equal(nullMemo.kind, "donation");
+    assert.equal(nullMemo.record.memo, undefined);
+    const badMemo = decoder.decode(ev(["donation_made", 1, "GDONOR"], { ...data, memo: 5 }));
+    assert.equal(badMemo.kind, "ignored");
+    assert.match(badMemo.reason, /field "memo" is not a string/);
+  });
+
+  it("decodes goal_reached", () => {
+    const res = decoder.decode(ev(["goal_reached", 4], { raised: 1000000000n, goal: 900000000n, version: 1 }));
+    assert.deepEqual(res, {
+      kind: "goal_reached",
+      record: { campaignId: 4, raised: "1000000000", goal: "900000000", ledger: 42, txHash: "tx1" },
+    });
+  });
+
+  it("treats goal_reached with missing fields as malformed", () => {
+    for (const [topics, data, reason] of [
+      [["goal_reached", 4], { goal: 1n, version: 1 }, /missing field "raised"/],
+      [["goal_reached", 4], { raised: 1n, version: 1 }, /missing field "goal"/],
+      [["goal_reached"], { raised: 1n, goal: 1n, version: 1 }, /missing topic "campaign_id"/],
+      [["goal_reached", 4], { raised: 1n, goal: 1n }, /missing field "version"/],
+    ]) {
+      const res = decoder.decode(ev(topics, data));
+      assert.equal(res.kind, "ignored");
+      assert.match(res.reason, /malformed goal_reached/);
+      assert.match(res.reason, reason);
+    }
+  });
+
+  it("decodes token_allowed and token_disallowed", () => {
+    for (const name of ["token_allowed", "token_disallowed"]) {
+      assert.deepEqual(decoder.decode(ev([name, "CTOKEN"], { version: 1 })), {
+        kind: name,
+        record: { token: "CTOKEN", ledger: 42, txHash: "tx1" },
+      });
+      assert.equal(decoder.decode(ev([name], { token: "CDATA", version: 1 })).record.token, "CDATA");
+      const missing = decoder.decode(ev([name], { version: 1 }));
+      assert.equal(missing.kind, "ignored");
+      assert.match(missing.reason, /missing field "token"/);
+    }
+  });
+
+  it("ignores other contracts, unknown and malformed events with typed reasonCode", () => {
+    const other = decoder.decode(ev(["donation_made", 1, "G"], {}, "COTHER"));
+    assert.equal(other.kind, "ignored");
+    assert.equal(other.reasonCode, "not_donations_contract");
+
+    const unknown = decoder.decode(ev(["swap"], {}));
+    assert.equal(unknown.kind, "ignored");
+    assert.equal(unknown.reasonCode, "unknown_event");
+
+    const bad = decoder.decode(ev(["donation_made", 1, "G"], { amount: "abc", receipt_id: 1, raised: 1, version: 1 }));
     assert.equal(bad.kind, "ignored");
+    assert.equal(bad.reasonCode, "malformed");
     assert.match(bad.reason, /malformed/);
+  });
+
+  it("exports per-event decoder helpers", () => {
+    const raw = ev(["campaign_created", 42], {
+      creator: "GA", beneficiary: "GB", token: "CT", goal: 500n, deadline: 1900, version: 1
+    });
+    assert.equal(decodeCampaignCreated([42], raw.data, raw).campaignId, 42);
+
+    const donRaw = ev(["donation_made", 42, "GDONOR"], {
+      receipt_id: 9n, amount: 100n, raised: 100n, version: 1
+    });
+    assert.equal(decodeDonationMade(CONTRACT, [42, "GDONOR"], donRaw.data, donRaw).id, `${CONTRACT}:9`);
+
+    const closeRaw = ev(["campaign_closed", 42], { raised: 500n, version: 1 });
+    assert.equal(decodeCampaignClosed([42], closeRaw.data, closeRaw).raised, "500");
   });
 
   it("treats missing topics as malformed instead of storing an empty donor", () => {
@@ -66,11 +142,57 @@ describe("donations decoder", () => {
     assert.deepEqual(SUPPORTED_DONATION_EVENT_VERSIONS, [1]);
     const future = decoder.decode(ev(["campaign_closed", 3], { raised: 0n, version: 2 }));
     assert.equal(future.kind, "ignored");
+    assert.equal(future.reasonCode, "unsupported_version");
     assert.match(future.reason, /unsupported version 2/);
     const missing = decoder.decode(ev(["campaign_closed", 3], { raised: 0n }));
     assert.equal(missing.kind, "ignored");
     assert.match(missing.reason, /malformed campaign_closed: missing field "version"/);
     assert.equal(decoder.decode(ev(["campaign_closed", 3], { raised: 0n, version: 1 })).kind, "campaign_closed");
+  });
+
+  it("rejects campaign_created with zero or negative goal", () => {
+    for (const goal of [0n, -1n, "-500"]) {
+      const res = decoder.decode(
+        ev(["campaign_created", 1], {
+          creator: "GA",
+          beneficiary: "GB",
+          token: "CT",
+          goal,
+          deadline: 1801855462,
+          version: 1,
+        }),
+      );
+      assert.equal(res.kind, "ignored");
+      assert.match(res.reason, /malformed campaign_created: field "goal" must be positive/);
+    }
+  });
+
+  it("rejects donation_made with zero or negative amount", () => {
+    for (const amount of [0n, -10n, "-1"]) {
+      const res = decoder.decode(
+        ev(["donation_made", 1, "GDONOR"], {
+          receipt_id: 7n,
+          amount,
+          raised: 100n,
+          version: 1,
+        }),
+      );
+      assert.equal(res.kind, "ignored");
+      assert.match(res.reason, /malformed donation_made: field "amount" must be positive/);
+    }
+  });
+
+  it("rejects donation_made when raised is smaller than amount", () => {
+    const res = decoder.decode(
+      ev(["donation_made", 1, "GDONOR"], {
+        receipt_id: 7n,
+        amount: 500n,
+        raised: 499n,
+        version: 1,
+      }),
+    );
+    assert.equal(res.kind, "ignored");
+    assert.match(res.reason, /malformed donation_made: field "raised" \(499\) is smaller than "amount" \(500\)/);
   });
 
   it("aggregates totals with unique donors per campaign", () => {

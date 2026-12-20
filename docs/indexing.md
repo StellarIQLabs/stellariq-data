@@ -69,8 +69,8 @@ is safe to run beside the indexer. The range must be inside the RPC window.
 
 ## Events not stored yet
 
-`goal_reached`, `token_allowed` and `token_disallowed` are decoded as ignored.
-They can be added to the decoder and store without changing existing tables.
+`goal_reached`, `token_allowed` and `token_disallowed` are decoded, but the
+store does not write them yet. They can be stored without changing existing tables.
 
 ## Live donations channel
 

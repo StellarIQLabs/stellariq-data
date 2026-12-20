@@ -9,6 +9,7 @@
     "packages/*"
   ],
   "scripts": {
+    "prepare": "husky",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json",
@@ -17,6 +18,15 @@
     "test": "npm run build && node scripts/check-schema.mjs && node --test $(find tests -name '*.test.mjs')",
     "setup": "node scripts/setup.mjs"
   },
+  "lint-staged": {
+    "*.{ts,js,mjs,cjs}": [
+      "prettier --write",
+      "eslint --fix"
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  },
   "engines": {
     "node": ">=20"
   },
@@ -24,6 +34,8 @@
     "@electric-sql/pglite": "0.6.3",
     "@types/node": "^22.20.8",
     "eslint": "^10.17.0",
+    "husky": "9.1.7",
+    "lint-staged": "16.4.0",
     "typescript-eslint": "^8.56.0",
     "prettier": "^3.10.3",
     "typescript": "^5.9.3"

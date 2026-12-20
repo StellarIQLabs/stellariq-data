@@ -43,6 +43,9 @@ export type EventsQuery =
   | { contractId: string; startLedger: number; endLedger?: number; limit?: number }
   | { contractId: string; cursor: string; limit?: number };
 
+/** How long one RPC call may take before it is aborted. */
+export const RPC_TIMEOUT_MS = 30_000;
+
 export class RpcError extends Error {
   constructor(
     readonly method: string,
@@ -66,12 +69,21 @@ export class StellarRpcClient {
   }
 
   private async rpcCall<T>(method: string, params: Record<string, unknown>): Promise<T> {
-    const response = await this.fetchImpl(this.rpcUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: AbortSignal.timeout(30_000),
-    });
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+      });
+    } catch (error) {
+      const name = error instanceof Error ? error.name : "";
+      if (name === "TimeoutError" || name === "AbortError") {
+        throw new RpcError(method, `timed out after ${RPC_TIMEOUT_MS} ms`);
+      }
+      throw error;
+    }
     if (!response.ok) throw new RpcError(method, `HTTP ${response.status}`);
     const body = (await response.json()) as { result?: T; error?: { code?: number; message: string } };
     if (body.error) throw new RpcError(method, body.error.message, body.error.code);

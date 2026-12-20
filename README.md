@@ -65,11 +65,14 @@ The event layout is documented in
 ## Quickstart
 
 ```bash
-cp .env.example .env
-npm install
+npm run setup
 npm run lint && npm run typecheck && npm test
-docker compose up -d postgres redis
+docker compose up -d redis
 ```
+
+`npm run setup` copies `.env.example` to `.env` if it is missing, installs the
+workspace, starts Postgres and applies the database migrations. It is safe to
+run more than once.
 
 ## Environment
 
@@ -96,9 +99,11 @@ Defaults, accepted values, and effects for every setting:
 | Script | What it does |
 | --- | --- |
 | `npm run build` | compile to `dist/` |
+| `npm run dev` | rebuild with `tsc --watch` and restart the indexer with `node --watch` |
 | `npm run typecheck` | `tsc --noEmit` over the workspace |
 | `npm run lint` | ESLint |
 | `npm run check:schema` | build, then compare migrated PGlite tables and columns with Drizzle models |
+| `npm run setup` | copy `.env.example` to `.env` if missing, install, start Postgres and run migrations |
 | `npm test` | build, check schema drift, then run `tests/**/*.test.mjs` (see [Testing](#testing)) |
 
 ## Testing
@@ -189,6 +194,7 @@ Tips:
 npm run build
 node dist/apps/indexer/src/index.js     # migrates, then follows the contract
 node scripts/backfill.mjs <from> <to>   # re-read a ledger range
+npm run dev                             # rebuild and restart the indexer on changes
 ```
 
 How it works, what it guarantees and its limits:

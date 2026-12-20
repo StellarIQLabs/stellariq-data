@@ -109,7 +109,7 @@ testnet deployment is listed under
 ## Why are some events ignored?
 
 `goal_reached`, `token_allowed` and `token_disallowed` are decoded but not
-stored yet. Events from other contracts, unknown event names, malformed events
+stored yet (the store skips them). Events from other contracts, unknown event names, malformed events
 and events with an unsupported schema `version` are skipped, so a contract
 upgrade cannot write bad rows. See
 [Events not stored yet](indexing.md#events-not-stored-yet).

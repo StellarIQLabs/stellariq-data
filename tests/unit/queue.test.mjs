@@ -26,4 +26,15 @@ describe("CHANNELS", () => {
     await queue.publish(CHANNELS.donationsLive, event);
     assert.deepEqual(received, [event]);
   });
+
+  it("pops pushed items in order, then null when empty", async () => {
+    const queue = createQueue(undefined);
+    await queue.push("jobs", { n: 1 });
+    await queue.push("jobs", { n: 2 });
+    await queue.push("jobs", { n: 3 });
+    assert.deepEqual(await queue.pop("jobs", 0), { n: 1 });
+    assert.deepEqual(await queue.pop("jobs", 0), { n: 2 });
+    assert.deepEqual(await queue.pop("jobs", 0), { n: 3 });
+    assert.equal(await queue.pop("jobs", 0), null);
+  });
 });

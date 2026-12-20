@@ -62,4 +62,33 @@ describe("ContractCampaignReader", () => {
       /get_campaign\(4\) simulation failed/,
     );
   });
+
+  it("caches a campaign simulation for repeated reads", async () => {
+    let calls = 0;
+    const reader = new ContractCampaignReader(
+      { simulate: async () => { calls += 1; return { retval: campaignRetval() }; } },
+      CONTRACT,
+      PASSPHRASE,
+    );
+    await reader.getCampaign(4);
+    await reader.getCampaign(4);
+    assert.equal(calls, 1);
+  });
+
+  it("rejects campaign ids outside the contract u32 range", async () => {
+    const reader = readerFor({ retval: campaignRetval() });
+    await assert.rejects(reader.getCampaign(0), /between 1 and 4294967295/);
+    await assert.rejects(reader.getCampaign(4_294_967_296), /between 1 and 4294967295/);
+  });
+
+  it("accepts the maximum campaign id in the contract u32 range", async () => {
+    let calls = 0;
+    const reader = new ContractCampaignReader(
+      { simulate: async () => { calls += 1; return { error: "HostError: Error(Contract, #8)" }; } },
+      CONTRACT,
+      PASSPHRASE,
+    );
+    assert.equal(await reader.getCampaign(4_294_967_295), null);
+    assert.equal(calls, 1);
+  });
 });

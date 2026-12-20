@@ -14,7 +14,7 @@ describe("schema drift check", () => {
 
       const wrongModel = pgTable("campaigns", { id: text("id") });
       const differences = await checkSchema(client, [wrongModel]);
-      assert.ok(differences.includes("type mismatch campaigns.id: model text, database integer"));
+      assert.ok(differences.includes("type mismatch campaigns.id: model text, database bigint"));
       assert.ok(differences.includes("unexpected column campaigns.contract_id"));
       assert.ok(differences.includes("unexpected table donations"));
 

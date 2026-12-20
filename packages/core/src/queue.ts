@@ -4,7 +4,7 @@ import { Redis } from "ioredis";
 
 export interface JobQueue {
   push(queue: string, payload: unknown): Promise<void>;
-  pop(queue: string, timeoutSeconds: number): Promise<unknown | null>;
+  pop(queue: string, timeoutSeconds: number): Promise<unknown>;
   publish(channel: string, payload: unknown): Promise<void>;
   subscribe(channel: string, handler: (payload: unknown) => void): Promise<() => void>;
 }
@@ -13,29 +13,32 @@ class MemoryQueue implements JobQueue {
   private queues = new Map<string, unknown[]>();
   private subs = new Map<string, Array<(payload: unknown) => void>>();
 
-  async push(queue: string, payload: unknown): Promise<void> {
+  push(queue: string, payload: unknown): Promise<void> {
     const list = this.queues.get(queue) ?? [];
     list.push(payload);
     this.queues.set(queue, list);
+    return Promise.resolve();
   }
 
-  async pop(queue: string, _timeoutSeconds: number): Promise<unknown | null> {
+  pop(queue: string, timeoutSeconds: number): Promise<unknown> {
+    void timeoutSeconds;
     const list = this.queues.get(queue) ?? [];
     const item = list.shift();
-    return item ?? null;
+    return Promise.resolve(item ?? null);
   }
 
-  async publish(channel: string, payload: unknown): Promise<void> {
+  publish(channel: string, payload: unknown): Promise<void> {
     for (const handler of this.subs.get(channel) ?? []) handler(payload);
+    return Promise.resolve();
   }
 
-  async subscribe(channel: string, handler: (payload: unknown) => void): Promise<() => void> {
+  subscribe(channel: string, handler: (payload: unknown) => void): Promise<() => void> {
     const list = this.subs.get(channel) ?? [];
     list.push(handler);
     this.subs.set(channel, list);
-    return () => {
+    return Promise.resolve(() => {
       this.subs.set(channel, (this.subs.get(channel) ?? []).filter((h) => h !== handler));
-    };
+    });
   }
 }
 
@@ -53,10 +56,10 @@ class RedisQueue implements JobQueue {
     await this.client.rpush(queue, JSON.stringify(payload));
   }
 
-  async pop(queue: string, timeoutSeconds: number): Promise<unknown | null> {
+  async pop(queue: string, timeoutSeconds: number): Promise<unknown> {
     const result = await this.client.blpop(queue, timeoutSeconds);
     if (!result) return null;
-    return JSON.parse(result[1]) as unknown;
+    return JSON.parse(result[1]);
   }
 
   async publish(channel: string, payload: unknown): Promise<void> {
@@ -66,7 +69,7 @@ class RedisQueue implements JobQueue {
   async subscribe(channel: string, handler: (payload: unknown) => void): Promise<() => void> {
     await this.subscriber.subscribe(channel);
     const listener = (_ch: string, raw: string): void => {
-      handler(JSON.parse(raw) as unknown);
+      handler(JSON.parse(raw));
     };
     this.subscriber.on("message", listener);
     return () => {

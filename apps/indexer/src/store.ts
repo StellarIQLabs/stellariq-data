@@ -50,7 +50,7 @@ export class DonationStore {
   /** Campaign ids from `ids` that have no row yet. */
   async missingCampaigns(ids: number[]): Promise<number[]> {
     if (ids.length === 0) return [];
-    const rows = await this.sql.query<{ id: number }>("SELECT id FROM campaigns WHERE id = ANY($1::int[])", [
+    const rows = await this.sql.query<{ id: number }>("SELECT id FROM campaigns WHERE id = ANY($1::bigint[])", [
       ids,
     ]);
     const known = new Set(rows.map((r) => Number(r.id)));

@@ -37,6 +37,9 @@ interface RawCampaign {
 export class ContractCampaignReader implements CampaignSource {
   private readonly contract: Contract;
   private readonly source = Keypair.random().publicKey();
+  private readonly campaignCache = new Map<number, { expiresAt: number; value: ChainCampaign | null }>();
+  private readonly pending = new Map<number, Promise<ChainCampaign | null>>();
+  private static readonly CACHE_TTL_MS = 60_000;
 
   constructor(
     private readonly rpc: Pick<StellarRpcClient, "simulate">,
@@ -47,6 +50,32 @@ export class ContractCampaignReader implements CampaignSource {
   }
 
   async getCampaign(id: number): Promise<ChainCampaign | null> {
+    if (!Number.isInteger(id) || id < 1 || id > 0xffff_ffff) {
+      throw new RangeError(`campaign id must be an integer between 1 and 4294967295; received ${id}`);
+    }
+
+    const cached = this.campaignCache.get(id);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    if (cached) this.campaignCache.delete(id);
+    const inFlight = this.pending.get(id);
+    if (inFlight) return inFlight;
+
+    const request = this.readCampaign(id);
+    this.pending.set(id, request);
+    try {
+      const value = await request;
+      const now = Date.now();
+      for (const [cachedId, entry] of this.campaignCache) {
+        if (entry.expiresAt <= now) this.campaignCache.delete(cachedId);
+      }
+      this.campaignCache.set(id, { expiresAt: now + ContractCampaignReader.CACHE_TTL_MS, value });
+      return value;
+    } finally {
+      this.pending.delete(id);
+    }
+  }
+
+  private async readCampaign(id: number): Promise<ChainCampaign | null> {
     const tx = new TransactionBuilder(new Account(this.source, "0"), {
       fee: "100",
       networkPassphrase: this.networkPassphrase,

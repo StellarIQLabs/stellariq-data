@@ -158,7 +158,8 @@ export class StellarRpcClient {
       { transaction: txXdr },
     );
     if (result.error) return { error: result.error };
-    return { retval: result.results?.[0]?.xdr };
+    const retval = result.results?.[0]?.xdr;
+    return retval === undefined ? {} : { retval };
   }
 
   /** Reads ledger metadata starting at `startLedger`. */

@@ -8,7 +8,7 @@ reference for operators and consumers.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| `id` | `integer` | Campaign identifier from the contract. |
+| `id` | `bigint` | Campaign identifier from the contract (`u32`). |
 | `contract_id` | `text` | Contract that owns the campaign. |
 | `creator` | `text` | Stellar address that created the campaign. |
 | `beneficiary` | `text` | Address receiving campaign funds. |
@@ -26,7 +26,7 @@ reference for operators and consumers.
 | --- | --- | --- |
 | `id` | `text` | Stable event identifier. |
 | `receipt_id` | `integer` | Contract receipt identifier. |
-| `campaign_id` | `integer` | Referenced campaign. |
+| `campaign_id` | `bigint` | Referenced campaign. |
 | `donor` | `text` | Donor Stellar address. |
 | `amount` | `numeric(38,0)` | Donation in the token's smallest unit. |
 | `ledger` | `integer` | Ledger containing the donation event. |

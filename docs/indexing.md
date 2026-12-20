@@ -31,6 +31,31 @@ node dist/apps/indexer/src/index.js
 
 Or with Docker: `docker compose up -d postgres redis indexer`.
 
+## Read only database role
+
+Migration `0003_campaign_id_range_and_reader_role.sql` creates the
+`stellariq_reader` NOLOGIN role and grants it `USAGE` on `public` plus `SELECT`
+on `campaigns` and `donations`. Provision a separate login for the history API,
+then grant it membership with `GRANT stellariq_reader TO <history_api_login>`.
+The role cannot write donation data. Campaign ids use `BIGINT` so the database
+can store every id in the contract's `u32` range.
+
+## Exporting donations
+
+Build the project, then redirect the export to a CSV file:
+
+```bash
+npm run build
+node scripts/export-donations.mjs <campaign-id> > donations.csv
+```
+
+The CSV contains `receipt_id`, `ledger_time` (the ledger close timestamp, when
+available), `donor`, `amount_xlm`, and `tx_hash`. Amounts are formatted from
+stroops using integer arithmetic and always include seven decimal places.
+Memos are not stored by the indexer, so the export contains no memo field. The
+command uses the configured `DATABASE_URL` and needs database `SELECT` access
+to `donations`.
+
 ## Guarantees
 
 - **No double counting.** Donations are keyed by `<contract id>:<receipt id>`

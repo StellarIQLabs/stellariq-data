@@ -12,25 +12,27 @@ export interface CacheClient {
 class MemoryCache implements CacheClient {
   private store = new Map<string, { raw: string; expiresAt: number }>();
 
-  async get<T>(key: string): Promise<T | null> {
+  get<T>(key: string): Promise<T | null> {
     const entry = this.store.get(key);
     if (!entry || entry.expiresAt <= Date.now()) {
       this.store.delete(key);
-      return null;
+      return Promise.resolve(null);
     }
-    return JSON.parse(entry.raw) as T;
+    return Promise.resolve(JSON.parse(entry.raw) as T);
   }
 
-  async set<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
+  set<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
     this.store.set(key, { raw: JSON.stringify(value), expiresAt: Date.now() + ttlSeconds * 1000 });
+    return Promise.resolve();
   }
 
-  async del(key: string): Promise<void> {
+  del(key: string): Promise<void> {
     this.store.delete(key);
+    return Promise.resolve();
   }
 
-  async ping(): Promise<boolean> {
-    return true;
+  ping(): Promise<boolean> {
+    return Promise.resolve(true);
   }
 }
 

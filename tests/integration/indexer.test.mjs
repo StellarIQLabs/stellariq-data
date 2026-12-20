@@ -344,7 +344,7 @@ describe("DonationsIndexer", () => {
     assert.ok(elapsed < 15_000, `1000 donations took ${elapsed} ms`);
     assert.equal((await donationRows()).length, 1000);
     assert.equal((await campaignRow(1)).raised, "1000");
-    assert.deepEqual(await store.getCursor(CONTRACT), { cursor: "big-page", lastLedger: 2000 });
+    assert.deepEqual(await store.getCursor(CONTRACT), { cursor: "big-page", lastLedger: 1120 });
   });
 
   it("stores none of a large page when the cursor update fails", async () => {

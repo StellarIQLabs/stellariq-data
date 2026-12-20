@@ -27,11 +27,21 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
     const store = new DonationStore(sql, queue, (err, event) => {
       logger.warn(`failed to publish live donation receipt ${event.receiptId}: ${(err as Error).message}`);
     });
+    let startLedger = config.indexerStartLedger;
+    if (startLedger === undefined && config.indexerStartDate !== undefined) {
+      const saved = await store.getCursor(config.donationsContractId);
+      if (!saved?.cursor) {
+        startLedger = await rpc.ledgerAtOrAfter(config.indexerStartDate);
+        logger.info(
+          `resolved INDEXER_START_DATE=${config.indexerStartDate.toISOString()} to ledger ${startLedger}`,
+        );
+      }
+    }
     const indexer = new DonationsIndexer(
       rpc,
       store,
       new ContractCampaignReader(rpc, config.donationsContractId, config.networkPassphrase),
-      { contractId: config.donationsContractId, startLedger: config.indexerStartLedger },
+      { contractId: config.donationsContractId, ...(startLedger !== undefined ? { startLedger } : {}) },
       logger,
     );
     logger.info(`following donations contract ${config.donationsContractId}`);

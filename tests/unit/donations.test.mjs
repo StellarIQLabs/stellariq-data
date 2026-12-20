@@ -73,6 +73,51 @@ describe("donations decoder", () => {
     assert.equal(decoder.decode(ev(["campaign_closed", 3], { raised: 0n, version: 1 })).kind, "campaign_closed");
   });
 
+  it("rejects campaign_created with zero or negative goal", () => {
+    for (const goal of [0n, -1n, "-500"]) {
+      const res = decoder.decode(
+        ev(["campaign_created", 1], {
+          creator: "GA",
+          beneficiary: "GB",
+          token: "CT",
+          goal,
+          deadline: 1801855462,
+          version: 1,
+        }),
+      );
+      assert.equal(res.kind, "ignored");
+      assert.match(res.reason, /malformed campaign_created: field "goal" must be positive/);
+    }
+  });
+
+  it("rejects donation_made with zero or negative amount", () => {
+    for (const amount of [0n, -10n, "-1"]) {
+      const res = decoder.decode(
+        ev(["donation_made", 1, "GDONOR"], {
+          receipt_id: 7n,
+          amount,
+          raised: 100n,
+          version: 1,
+        }),
+      );
+      assert.equal(res.kind, "ignored");
+      assert.match(res.reason, /malformed donation_made: field "amount" must be positive/);
+    }
+  });
+
+  it("rejects donation_made when raised is smaller than amount", () => {
+    const res = decoder.decode(
+      ev(["donation_made", 1, "GDONOR"], {
+        receipt_id: 7n,
+        amount: 500n,
+        raised: 499n,
+        version: 1,
+      }),
+    );
+    assert.equal(res.kind, "ignored");
+    assert.match(res.reason, /malformed donation_made: field "raised" \(499\) is smaller than "amount" \(500\)/);
+  });
+
   it("aggregates totals with unique donors per campaign", () => {
     const mk = (campaignId, donor, amount, receiptId) => ({
       id: String(receiptId), receiptId, campaignId, donor, amount, raisedAfter: "0", ledger: 1, txHash: "t",

@@ -82,6 +82,7 @@ docker compose up -d postgres redis
 | `NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` | network identity |
 | `DONATIONS_CONTRACT_ID` | testnet deployment | contract to index |
 | `INDEXER_START_LEDGER` | oldest ledger RPC keeps | first ledger when there is no saved cursor |
+| `INDEXER_START_DATE` | — | ISO-8601 date alternative to `INDEXER_START_LEDGER` |
 | `INDEXER_POLL_MS` | `5000` | wait between polls once caught up |
 | `INDEXER_PORT` | `4101` | indexer port |
 

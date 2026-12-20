@@ -62,6 +62,14 @@ function intString(value: unknown, key: string): string {
   return s;
 }
 
+function positiveIntString(value: unknown, key: string): string {
+  const s = intString(value, key);
+  if (BigInt(s) <= 0n) {
+    throw new Error(`field "${key}" must be positive: ${s}`);
+  }
+  return s;
+}
+
 function toNumber(value: unknown, key: string): number {
   const n = Number(intString(value, key));
   if (!Number.isSafeInteger(n)) {
@@ -115,7 +123,7 @@ export class DonationsDecoder {
               creator: String(field(data, "creator")),
               beneficiary: String(field(data, "beneficiary")),
               token: String(field(data, "token")),
-              goal: intString(field(data, "goal"), "goal"),
+              goal: positiveIntString(field(data, "goal"), "goal"),
               deadline: toNumber(field(data, "deadline"), "deadline"),
               ledger: event.ledger,
               txHash: event.txHash,
@@ -123,6 +131,11 @@ export class DonationsDecoder {
           };
         case "donation_made": {
           const receiptId = toNumber(field(data, "receipt_id"), "receipt_id");
+          const amount = positiveIntString(field(data, "amount"), "amount");
+          const raisedAfter = intString(field(data, "raised"), "raised");
+          if (BigInt(raisedAfter) < BigInt(amount)) {
+            throw new Error(`field "raised" (${raisedAfter}) is smaller than "amount" (${amount})`);
+          }
           return {
             kind: "donation",
             record: {
@@ -130,8 +143,8 @@ export class DonationsDecoder {
               receiptId,
               campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
               donor: String(topic(topics, 1, "donor")),
-              amount: intString(field(data, "amount"), "amount"),
-              raisedAfter: intString(field(data, "raised"), "raised"),
+              amount,
+              raisedAfter,
               ledger: event.ledger,
               ledgerClosedAt: event.ledgerClosedAt ?? null,
               txHash: event.txHash,

@@ -5,3 +5,7 @@ data
 coverage
 *.log
 .env
+tests
+docs
+.github
+*.md

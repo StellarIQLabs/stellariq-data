@@ -162,6 +162,37 @@ describe("DonationsIndexer", () => {
     assert.equal(c.raised, "540", "the donation's running total is newer than the read");
   });
 
+  it("stores a donation that arrives before its campaign_created against the seeded campaign", async () => {
+    const chain = {
+      async getCampaign(id) {
+        return {
+          id,
+          creator: CREATOR,
+          beneficiary: CHARITY,
+          token: TOKEN,
+          goal: "1000",
+          raised: "100",
+          deadline: 1_900_000_000,
+          open: true,
+        };
+      },
+    };
+    const rpc = new ScriptedRpc([page([donationMade(160, 9, DONOR_A, 3, 25n, 125n)], "c1")]);
+    const indexer = new DonationsIndexer(rpc, store, chain, { contractId: CONTRACT });
+
+    const result = await indexer.syncOnce();
+
+    assert.equal(result.campaignsSeeded, 1);
+    assert.equal(result.donationsInserted, 1);
+    const rows = await donationRows();
+    assert.equal(rows.length, 1);
+    assert.equal(Number(rows[0].campaign_id), 9);
+    assert.equal(rows[0].amount, "25");
+    const c = await campaignRow(9);
+    assert.equal(Number(c.id), Number(rows[0].campaign_id), "donation references the seeded campaign");
+    assert.equal(c.raised, "125");
+  });
+
   it("marks a campaign closed", async () => {
     const rpc = new ScriptedRpc([
       page([campaignCreated(110, 2), donationMade(120, 2, DONOR_A, 1, 9n, 9n), campaignClosed(130, 2, 9n)], "c1"),

@@ -1,5 +1,10 @@
 # stellariq-data
 
+[![CI](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/ci.yml/badge.svg)](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/ci.yml)
+[![Secret scan](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/gitleaks.yml/badge.svg)](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/gitleaks.yml)
+[![Labeler](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/labeler.yml/badge.svg)](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/labeler.yml)
+[![Stale](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/stale.yml/badge.svg)](https://github.com/StellarIQLabs/stellariq-data/actions/workflows/stale.yml)
+
 Data layer for **StellarIQ Give**, transparent charity donations on Stellar.
 It reads the events published by the
 [donations contract](https://github.com/StellarIQLabs/stellariq-contract) and
@@ -69,6 +74,10 @@ npm run setup
 npm run lint && npm run typecheck && npm test
 docker compose up -d redis
 ```
+
+`docker compose up` starts Postgres and Redis. The indexer sits behind the
+`app` profile, so `docker compose --profile app up` starts all three and waits
+for Postgres and Redis to be healthy before the indexer starts.
 
 `npm run setup` copies `.env.example` to `.env` if it is missing, installs the
 workspace, starts Postgres and applies the database migrations. It is safe to
@@ -195,6 +204,17 @@ npm run build
 node dist/apps/indexer/src/index.js     # migrates, then follows the contract
 node scripts/backfill.mjs <from> <to>   # re-read a ledger range
 npm run dev                             # rebuild and restart the indexer on changes
+```
+
+### Docker image
+
+The indexer image runs as the non-root user `stellariq` (uid 10001) and works
+with a read-only root filesystem. `DATABASE_URL` must point at a reachable
+Postgres:
+
+```bash
+docker build -f apps/indexer/Dockerfile -t stellariq-indexer .
+docker run --read-only --tmpfs /tmp --env-file .env stellariq-indexer
 ```
 
 How it works, what it guarantees and its limits:

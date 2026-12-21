@@ -10,6 +10,8 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U stellariq"]
       interval: 5s
+      timeout: 3s
+      start_period: 10s
       retries: 10
 
   redis:
@@ -18,9 +20,12 @@ services:
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
+      timeout: 3s
+      start_period: 5s
       retries: 10
 
   indexer:
+    profiles: ["app"]
     build: { context: ., dockerfile: apps/indexer/Dockerfile }
     env_file: .env.example
     environment:

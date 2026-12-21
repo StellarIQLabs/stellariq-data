@@ -13,6 +13,7 @@ const VARS = [
   "INDEXER_START_DATE",
   "INDEXER_POLL_MS",
   "INDEXER_PORT",
+  "INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS",
   "LOG_LEVEL",
 ];
 
@@ -41,6 +42,7 @@ describe("getConfig", () => {
       indexerStartDate: undefined,
       indexerPollMs: 5000,
       indexerPort: 4101,
+      indexerHealthMaxSyncAgeSeconds: 120,
       logLevel: "info",
     });
   });
@@ -71,5 +73,14 @@ describe("getConfig", () => {
     }
     process.env.INDEXER_START_LEDGER = "250";
     assert.equal(getConfig().indexerStartLedger, 250);
+  });
+
+  it("validates INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS as a positive integer", () => {
+    for (const bad of ["abc", "0", "-5", "1.5"]) {
+      process.env.INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS = bad;
+      assert.throws(() => getConfig(), /INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS/, `value ${bad}`);
+    }
+    process.env.INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS = "300";
+    assert.equal(getConfig().indexerHealthMaxSyncAgeSeconds, 300);
   });
 });

@@ -29,5 +29,5 @@ COPY --from=build /app/database/migrations ./database/migrations
 # with `docker run --read-only --tmpfs /tmp`.
 USER stellariq
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "import('node:fs').then((fs) => fs.promises.access('/app/dist/apps/indexer/src/index.js'))"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.INDEXER_PORT || 4101) + '/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 CMD ["node", "dist/apps/indexer/src/index.js"]

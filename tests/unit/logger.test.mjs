@@ -40,4 +40,15 @@ describe("createLogger", () => {
     assert.equal(entry.level, "error");
     assert.equal(entry.message, "boom");
   });
+
+  it("drops debug and info at warn", () => {
+    const log = createLogger("indexer", "warn");
+    const lines = capture("log", () => {
+      log.debug("details");
+      log.info("started");
+      log.warn("slow rpc");
+    });
+    assert.equal(lines.length, 1);
+    assert.equal(JSON.parse(lines[0]).level, "warn");
+  });
 });

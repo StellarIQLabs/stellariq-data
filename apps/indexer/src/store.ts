@@ -4,6 +4,7 @@
 // donations are keyed by receipt id and inserted at most once.
 import type { SqlClient } from "../../../database/sql.js";
 import { CHANNELS, type JobQueue } from "../../../packages/core/src/queue.js";
+import { createLogger } from "../../../packages/core/src/logger.js";
 import type { DonationDecodeResult } from "../../../packages/protocols/src/donations.js";
 import type { ChainCampaign } from "./contract-reader.js";
 
@@ -15,6 +16,7 @@ export interface IndexerCursor {
 export interface ApplyStats {
   campaignsCreated: number;
   donationsInserted: number;
+  donationsSkipped: number;
   campaignsClosed: number;
   campaignsSeeded: number;
 }
@@ -36,6 +38,7 @@ export class DonationStore {
     private readonly sql: SqlClient,
     private readonly publisher?: DonationPublisher,
     private readonly onPublishError?: (error: unknown, event: DonationLiveEvent) => void,
+    private readonly logger = createLogger("indexer"),
   ) {}
 
   async getCursor(contractId: string): Promise<IndexerCursor | null> {
@@ -69,7 +72,13 @@ export class DonationStore {
     cursor?: IndexerCursor,
   ): Promise<ApplyStats> {
     const { stats, inserted } = await this.sql.transaction(async (tx) => {
-      const stats: ApplyStats = { campaignsCreated: 0, donationsInserted: 0, campaignsClosed: 0, campaignsSeeded: 0 };
+      const stats: ApplyStats = {
+        campaignsCreated: 0,
+        donationsInserted: 0,
+        donationsSkipped: 0,
+        campaignsClosed: 0,
+        campaignsSeeded: 0,
+      };
       const inserted: DonationLiveEvent[] = [];
 
       for (const c of seeded) {
@@ -99,6 +108,11 @@ export class DonationStore {
           }
           case "donation": {
             const d = r.record;
+            if (BigInt(d.amount) <= 0n) {
+              stats.donationsSkipped += 1;
+              this.logger.warn(`skipping donation receipt ${d.receiptId} with non-positive amount ${d.amount}`);
+              break;
+            }
             const rows = await tx.query(
               `INSERT INTO donations (id, receipt_id, campaign_id, donor, amount, ledger, tx_hash, raised_after, ledger_closed_at)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)

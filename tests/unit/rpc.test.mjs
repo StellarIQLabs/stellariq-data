@@ -170,6 +170,7 @@ describe("StellarRpcClient getEvents request body", () => {
     assert.equal(calls[0].url, RPC_URL);
     assert.equal(calls[0].init.method, "POST");
     assert.equal(calls[0].init.headers["content-type"], "application/json");
+    assert.equal(calls[0].init.headers["user-agent"], "stellariq-indexer/0.1.0");
     assert.deepEqual(calls[0].body, {
       jsonrpc: "2.0",
       id: 1,
@@ -217,6 +218,36 @@ describe("StellarRpcClient getEvents request body", () => {
 });
 
 describe("StellarRpcClient errors", () => {
+  it("retries HTTP 429 and 5xx responses up to three times and honours Retry-After", async () => {
+    for (const status of [429, 503]) {
+      let attempts = 0;
+      const { client } = recordingClient(() => {
+        attempts += 1;
+        if (attempts < 3) return new Response("try again", { status, headers: { "retry-after": "0" } });
+        return jsonResponse({ result: { sequence: 42 } });
+      });
+      assert.equal((await client.getLatestLedger()).sequence, 42);
+      assert.equal(attempts, 3);
+    }
+  });
+
+  it("uses the fallback endpoint when the primary fails", async () => {
+    const calls = [];
+    const client = new StellarRpcClient({
+      rpcUrl: RPC_URL,
+      rpcFallbackUrl: "https://fallback.test.invalid",
+      horizonUrl: "https://horizon.test.invalid",
+      fetchImpl: async (url, init) => {
+        calls.push({ url, userAgent: init.headers["user-agent"] });
+        if (url === RPC_URL) return new Response("unavailable", { status: 400 });
+        return jsonResponse({ result: { sequence: 42 } });
+      },
+    });
+    assert.equal((await client.getLatestLedger()).sequence, 42);
+    assert.deepEqual(calls.map(({ url }) => url), [RPC_URL, "https://fallback.test.invalid"]);
+    assert.ok(calls.every(({ userAgent }) => userAgent === "stellariq-indexer/0.1.0"));
+  });
+
   it("turns a JSON-RPC error into RpcError with its code and message", async () => {
     const { client } = recordingClient(() =>
       jsonResponse({ jsonrpc: "2.0", id: 1, error: { code: -32600, message: "startLedger must be positive" } }),

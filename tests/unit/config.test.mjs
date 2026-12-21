@@ -6,6 +6,7 @@ const VARS = [
   "DATABASE_URL",
   "REDIS_URL",
   "STELLAR_RPC_URL",
+  "STELLAR_RPC_FALLBACK_URL",
   "HORIZON_URL",
   "NETWORK_PASSPHRASE",
   "DONATIONS_CONTRACT_ID",
@@ -34,6 +35,7 @@ describe("getConfig", () => {
       databaseUrl: "postgres://stellariq:stellariq@localhost:5432/stellariq",
       redisUrl: "redis://localhost:6379",
       stellarRpcUrl: "https://soroban-testnet.stellar.org",
+      stellarRpcFallbackUrl: undefined,
       horizonUrl: "https://horizon-testnet.stellar.org",
       networkPassphrase: "Test SDF Network ; September 2015",
       donationsContractId: "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX",
@@ -71,5 +73,10 @@ describe("getConfig", () => {
     }
     process.env.INDEXER_START_LEDGER = "250";
     assert.equal(getConfig().indexerStartLedger, 250);
+  });
+
+  it("reads the optional Stellar RPC fallback URL", () => {
+    process.env.STELLAR_RPC_FALLBACK_URL = "https://rpc-fallback.test";
+    assert.equal(getConfig().stellarRpcFallbackUrl, "https://rpc-fallback.test");
   });
 });

@@ -5,6 +5,7 @@ export interface DataLayerConfig {
   databaseUrl: string;
   redisUrl: string;
   stellarRpcUrl: string;
+  stellarRpcFallbackUrl: string | undefined;
   horizonUrl: string;
   networkPassphrase: string;
   /** Donations contract the indexer follows. */
@@ -57,6 +58,7 @@ export function getConfig(): DataLayerConfig {
     databaseUrl: required("DATABASE_URL", "postgres://stellariq:stellariq@localhost:5432/stellariq"),
     redisUrl: required("REDIS_URL", "redis://localhost:6379"),
     stellarRpcUrl: required("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org"),
+    stellarRpcFallbackUrl: process.env.STELLAR_RPC_FALLBACK_URL || undefined,
     horizonUrl: required("HORIZON_URL", "https://horizon-testnet.stellar.org"),
     networkPassphrase: required("NETWORK_PASSPHRASE", "Test SDF Network ; September 2015"),
     donationsContractId: required(

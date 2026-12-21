@@ -2,6 +2,7 @@
 
 export interface RpcClientOptions {
   rpcUrl: string;
+  rpcFallbackUrl?: string | undefined;
   horizonUrl: string;
   /** Injected in tests. Defaults to the global fetch. */
   fetchImpl?: typeof fetch;
@@ -79,35 +80,58 @@ export class RpcError extends Error {
 
 export class StellarRpcClient {
   private rpcUrl: string;
+  private rpcFallbackUrl: string | undefined;
   readonly horizonUrl: string;
   private fetchImpl: typeof fetch;
 
   constructor(options: RpcClientOptions) {
     this.rpcUrl = options.rpcUrl;
+    this.rpcFallbackUrl = options.rpcFallbackUrl;
     this.horizonUrl = options.horizonUrl;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
   private async rpcCall<T>(method: string, params: Record<string, unknown>): Promise<T> {
-    let response: Response;
     try {
-      response = await this.fetchImpl(this.rpcUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
-      });
-    } catch (error) {
-      const name = error instanceof Error ? error.name : "";
-      if (name === "TimeoutError" || name === "AbortError") {
-        throw new RpcError(method, `timed out after ${RPC_TIMEOUT_MS} ms`);
-      }
-      throw error;
+      return await this.requestWithRetries<T>(this.rpcUrl, method, params);
+    } catch (primaryError) {
+      if (!this.rpcFallbackUrl) throw primaryError;
+      return this.requestWithRetries<T>(this.rpcFallbackUrl, method, params);
     }
-    if (!response.ok) throw new RpcError(method, `HTTP ${response.status}`);
-    const body = (await response.json()) as { result?: T; error?: { code?: number; message: string } };
-    if (body.error) throw new RpcError(method, body.error.message, body.error.code);
-    return body.result as T;
+  }
+
+  private async requestWithRetries<T>(url: string, method: string, params: Record<string, unknown>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      let response: Response;
+      try {
+        response = await this.fetchImpl(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "user-agent": "stellariq-indexer/0.1.0",
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+        });
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "";
+        if (name === "TimeoutError" || name === "AbortError") {
+          throw new RpcError(method, `timed out after ${RPC_TIMEOUT_MS} ms`);
+        }
+        throw error;
+      }
+      if (!response.ok) {
+        const error = new RpcError(method, `HTTP ${response.status}`);
+        if (attempt < 3 && (response.status === 429 || response.status >= 500)) {
+          await waitForRetry(response.headers.get("retry-after"), attempt);
+          continue;
+        }
+        throw error;
+      }
+      const body = (await response.json()) as { result?: T; error?: { code?: number; message: string } };
+      if (body.error) throw new RpcError(method, body.error.message, body.error.code);
+      return body.result as T;
+    }
   }
 
   async getHealth(): Promise<RpcHealth> {
@@ -232,6 +256,17 @@ export class StellarRpcClient {
 }
 
 const AVG_LEDGER_CLOSE_MS = 5_000;
+
+async function waitForRetry(retryAfter: string | null, attempt: number): Promise<void> {
+  let delayMs = attempt * 250;
+  if (retryAfter !== null) {
+    const seconds = Number(retryAfter);
+    const parsedDate = Date.parse(retryAfter);
+    if (Number.isFinite(seconds)) delayMs = Math.max(0, seconds * 1000);
+    else if (!Number.isNaN(parsedDate)) delayMs = Math.max(0, parsedDate - Date.now());
+  }
+  await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+}
 
 function parseCloseTimeMs(value: string): number {
   if (/^\d+$/.test(value)) {

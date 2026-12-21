@@ -16,6 +16,7 @@ function makeIndexer(events) {
     applyBatch: async () => ({
       campaignsCreated: 0,
       donationsInserted: 0,
+      donationsSkipped: 0,
       campaignsClosed: 0,
       campaignsSeeded: 0
     })

@@ -105,6 +105,7 @@ export class DonationsIndexer {
     const total: ApplyStats & { events: number } = {
       campaignsCreated: 0,
       donationsInserted: 0,
+      donationsSkipped: 0,
       campaignsClosed: 0,
       campaignsSeeded: 0,
       events: 0,
@@ -123,6 +124,7 @@ export class DonationsIndexer {
       total.events += inRange.events.length;
       total.campaignsCreated += stats.campaignsCreated;
       total.donationsInserted += stats.donationsInserted;
+      total.donationsSkipped += stats.donationsSkipped;
       total.campaignsClosed += stats.campaignsClosed;
       total.campaignsSeeded += stats.campaignsSeeded;
       const done =

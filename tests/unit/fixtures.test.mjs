@@ -30,7 +30,7 @@ describe("testnet getEvents fixtures (#71)", () => {
     const decoded = decoder.decode(toRawEvent(page.events[0]));
     assert.equal(decoded.kind, "donation");
     assert.equal(decoded.record.campaignId, 1);
-    assert.equal(decoded.record.receiptId, 1);
+    assert.equal(decoded.record.receiptId, "1");
     assert.equal(decoded.record.amount, "2500000000");
     assert.equal(decoded.record.raisedAfter, "2500000000");
     assert.equal(decoded.record.ledgerClosedAt, "2026-12-19T12:08:20Z");

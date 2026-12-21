@@ -23,7 +23,7 @@ export interface CampaignCreatedRecord {
 
 export interface DonationRecord {
   id: string;
-  receiptId: number;
+  receiptId: string;
   campaignId: number;
   donor: string;
   amount: string;
@@ -162,7 +162,7 @@ export function decodeDonationMade(
   data: DataMap,
   event: RawEvent
 ): DonationRecord {
-  const receiptId = toNumber(field(data, "receipt_id"), "receipt_id");
+  const receiptId = positiveIntString(field(data, "receipt_id"), "receipt_id");
   const amount = positiveIntString(field(data, "amount"), "amount");
   const raisedAfter = intString(field(data, "raised"), "raised");
   if (BigInt(raisedAfter) < BigInt(amount)) {

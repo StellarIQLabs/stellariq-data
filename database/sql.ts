@@ -23,7 +23,9 @@ function runnerClient(runner: UnsafeRunner, begin?: Sql["begin"]): SqlClient {
       return [...rows];
     },
     async exec(script: string): Promise<void> {
-      await runner.unsafe(script);
+      // postgres-js sends unsafe() text as a single simple-query message when
+      // it contains multiple statements. Keep it inside the caller's BEGIN.
+      await runner.unsafe(script, [] as never[]);
     },
     async transaction<T>(fn: (tx: SqlClient) => Promise<T>): Promise<T> {
       if (!begin) return fn(client);

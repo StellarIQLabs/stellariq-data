@@ -12,6 +12,11 @@ import type { SqlClient } from "./sql.js";
 
 export const DEFAULT_MIGRATIONS_DIR = fileURLToPath(new URL("../../database/migrations", import.meta.url));
 
+export async function resetDatabase(client: SqlClient, env = process.env.NODE_ENV): Promise<void> {
+  if (env === "production") throw new Error("database reset is disabled in production");
+  await client.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+}
+
 export async function runMigrations(client: SqlClient, dir = DEFAULT_MIGRATIONS_DIR): Promise<string[]> {
   await client.exec(
     `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -44,6 +49,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const logger = createLogger("migrate");
   const handle = createDb(getConfig().databaseUrl);
   try {
+    if (process.argv.includes("--reset")) await resetDatabase(fromPostgresJs(handle.client));
     const applied = await runMigrations(fromPostgresJs(handle.client));
     logger.info(applied.length ? `applied ${applied.join(", ")}` : "schema is up to date");
   } finally {

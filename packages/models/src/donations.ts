@@ -18,7 +18,7 @@ export const campaigns = pgTable("campaigns", {
 
 export const donations = pgTable("donations", {
   id: text("id").primaryKey(),
-  receiptId: integer("receipt_id").notNull(),
+  receiptId: bigint("receipt_id", { mode: "bigint" }).notNull(),
   campaignId: integer("campaign_id").notNull(),
   donor: text("donor").notNull(),
   amount: numeric("amount", { precision: 38, scale: 0 }).notNull(),

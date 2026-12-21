@@ -21,7 +21,7 @@ export interface ApplyStats {
 
 export interface DonationLiveEvent {
   campaignId: number;
-  receiptId: number;
+  receiptId: string;
   donor: string;
   amount: string;
   txHash: string;

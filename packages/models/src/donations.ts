@@ -15,6 +15,8 @@ export const campaigns = pgTable("campaigns", {
   deadline: bigint("deadline", { mode: "number" }).notNull(),
   open: boolean("open").notNull().default(true),
   createdLedger: integer("created_ledger").notNull(),
+  closedLedger: integer("closed_ledger"),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

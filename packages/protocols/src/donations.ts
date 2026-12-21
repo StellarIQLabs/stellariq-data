@@ -39,6 +39,7 @@ export interface CampaignClosedRecord {
   campaignId: number;
   raised: string;
   ledger: number;
+  closedAt: string | null;
   txHash: string;
 }
 
@@ -193,6 +194,7 @@ export function decodeCampaignClosed(
     campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
     raised: intString(field(data, "raised"), "raised"),
     ledger: event.ledger,
+    closedAt: event.ledgerClosedAt ?? null,
     txHash: event.txHash
   };
 }

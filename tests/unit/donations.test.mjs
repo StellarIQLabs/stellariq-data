@@ -35,9 +35,18 @@ describe("donations decoder", () => {
   });
 
   it("decodes campaign_closed", () => {
-    const res = decoder.decode(ev(["campaign_closed", 3], { raised: "0", version: 1 }));
+    const raw = { ...ev(["campaign_closed", 3], { raised: "0", version: 1 }), ledgerClosedAt: "2026-12-19T12:00:00Z" };
+    const res = decoder.decode(raw);
     assert.equal(res.kind, "campaign_closed");
     assert.equal(res.record.campaignId, 3);
+    assert.equal(res.record.ledger, 42);
+    assert.equal(res.record.closedAt, "2026-12-19T12:00:00Z");
+  });
+
+  it("allows campaign_closed events without a ledger close time", () => {
+    const res = decoder.decode(ev(["campaign_closed", 3], { raised: "0", version: 1 }));
+    assert.equal(res.kind, "campaign_closed");
+    assert.equal(res.record.closedAt, null);
   });
 
   it("decodes the optional donor memo", () => {

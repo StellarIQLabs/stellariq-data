@@ -21,7 +21,7 @@ flowchart LR
 | --- | --- | --- |
 | `campaign_created` | `CampaignCreatedRecord` | Inserts one `campaigns` row |
 | `donation_made` | `DonationRecord` | Inserts one `donations` row and raises the campaign total |
-| `campaign_closed` | `CampaignClosedRecord` | Marks the campaign closed and updates its raised total |
+| `campaign_closed` | `CampaignClosedRecord` | Marks the campaign closed, updates its raised total, and records the closing ledger and time |
 | Unknown, malformed, or unsupported version | `ignored` | No row is written; the reason is logged in the sync result |
 
 ## Tables
@@ -36,6 +36,8 @@ One row per campaign known to the configured donations contract.
 - `goal` and `raised` are integer stroops stored as numeric values.
 - `donor_count` counts distinct donor addresses; `donation_count` counts indexed receipts.
 - `open` is set to `false` by `campaign_closed`.
+- `closed_ledger` and `closed_at` record the first indexed close event; replayed
+  close events do not overwrite those values.
 - `created_ledger = 0` means the campaign was recovered from contract state
   because its creation event was outside the RPC retention window.
 

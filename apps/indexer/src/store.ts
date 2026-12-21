@@ -136,9 +136,11 @@ export class DonationStore {
           case "campaign_closed": {
             const c = r.record;
             const rows = await tx.query(
-              `UPDATE campaigns SET open = FALSE, raised = GREATEST(raised, $2::numeric), updated_at = NOW()
+              `UPDATE campaigns
+               SET open = FALSE, raised = GREATEST(raised, $2::numeric),
+                   closed_ledger = $3, closed_at = $4, updated_at = NOW()
                WHERE id = $1 AND open RETURNING id`,
-              [c.campaignId, c.raised],
+              [c.campaignId, c.raised, c.ledger, c.closedAt],
             );
             stats.campaignsClosed += rows.length;
             break;

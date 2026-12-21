@@ -20,6 +20,8 @@ reference for operators and consumers.
 | `deadline` | `bigint` | Contract deadline value. |
 | `open` | `boolean` | Whether the campaign accepts new donations. |
 | `created_ledger` | `integer` | Ledger where the campaign was created. |
+| `closed_ledger` | `integer` | Ledger where the campaign was closed, when known. |
+| `closed_at` | `timestamptz` | Close time of the ledger that closed the campaign, when known. |
 | `updated_at` | `timestamptz` | Last database update time. |
 
 ## `donations`

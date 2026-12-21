@@ -203,6 +203,7 @@ describe("DonationsIndexer", () => {
   it("marks a campaign closed", async () => {
     const rpc = new ScriptedRpc([
       page([campaignCreated(110, 2), donationMade(120, 2, DONOR_A, 1, 9n, 9n), campaignClosed(130, 2, 9n)], "c1"),
+      page([campaignClosed(150, 2, 12n)], "c2"),
     ]);
     const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
     const result = await indexer.syncOnce();
@@ -211,6 +212,14 @@ describe("DonationsIndexer", () => {
     const c = await campaignRow(2);
     assert.equal(c.open, false);
     assert.equal(c.raised, "9");
+    assert.equal(c.closed_ledger, 130);
+    assert.equal(c.closed_at.toISOString(), new Date(Date.UTC(2026, 11, 1) + 130 * 5000).toISOString());
+
+    const replay = await indexer.backfill(150, 150);
+    assert.equal(replay.campaignsClosed, 0);
+    const replayed = await campaignRow(2);
+    assert.equal(replayed.closed_ledger, 130);
+    assert.equal(replayed.closed_at.toISOString(), new Date(Date.UTC(2026, 11, 1) + 130 * 5000).toISOString());
   });
 
   it("restarts at the oldest retained ledger when the cursor has expired", async () => {

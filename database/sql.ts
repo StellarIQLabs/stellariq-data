@@ -29,7 +29,7 @@ function runnerClient(runner: UnsafeRunner, begin?: Sql["begin"]): SqlClient {
     },
     async transaction<T>(fn: (tx: SqlClient) => Promise<T>): Promise<T> {
       if (!begin) return fn(client);
-      return (await begin((tx) => fn(runnerClient(tx as unknown as UnsafeRunner)))) as T;
+      return (await begin((tx) => fn(runnerClient(tx as UnsafeRunner)))) as T;
     },
   };
   return client;

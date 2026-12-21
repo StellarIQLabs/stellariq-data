@@ -3,7 +3,7 @@
 import { pgTable, text, numeric, integer, bigint, boolean, timestamp } from "drizzle-orm/pg-core";
 
 export const campaigns = pgTable("campaigns", {
-  id: integer("id").primaryKey(),
+  id: bigint("id", { mode: "number" }).primaryKey(),
   contractId: text("contract_id").notNull(),
   creator: text("creator").notNull(),
   beneficiary: text("beneficiary").notNull(),
@@ -19,7 +19,7 @@ export const campaigns = pgTable("campaigns", {
 export const donations = pgTable("donations", {
   id: text("id").primaryKey(),
   receiptId: bigint("receipt_id", { mode: "bigint" }).notNull(),
-  campaignId: integer("campaign_id").notNull(),
+  campaignId: bigint("campaign_id", { mode: "number" }).notNull(),
   donor: text("donor").notNull(),
   amount: numeric("amount", { precision: 38, scale: 0 }).notNull(),
   ledger: integer("ledger").notNull(),

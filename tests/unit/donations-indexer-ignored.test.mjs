@@ -36,6 +36,7 @@ function makeIndexer(events) {
 describe("DonationsIndexer ignoredByReason (#70)", () => {
   it("counts unknown_event without logging an ignored summary at info", async () => {
     const unknown = goalReached(150, 1, 100n, 100n);
+    unknown.topic[0] = xdr.ScVal.scvSymbol("future_event").toXDR("base64");
     const { indexer, infoLogs } = makeIndexer([unknown]);
 
     const res = await indexer.syncOnce();

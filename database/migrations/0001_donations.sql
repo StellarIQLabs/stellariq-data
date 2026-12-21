@@ -1,5 +1,5 @@
 CREATE TABLE IF NOT EXISTS campaigns (
-  id INTEGER PRIMARY KEY,
+  id BIGINT PRIMARY KEY,
   contract_id TEXT NOT NULL,
   creator TEXT NOT NULL,
   beneficiary TEXT NOT NULL,
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
 CREATE TABLE IF NOT EXISTS donations (
   id TEXT PRIMARY KEY,
   receipt_id INTEGER NOT NULL,
-  campaign_id INTEGER NOT NULL REFERENCES campaigns (id),
+  campaign_id BIGINT NOT NULL REFERENCES campaigns (id),
   donor TEXT NOT NULL,
   amount NUMERIC(38, 0) NOT NULL,
   ledger INTEGER NOT NULL,

@@ -64,6 +64,7 @@ stellariq-data/
 | `donation_made` | a `donations` row keyed by receipt id, and the campaign's `raised` |
 | `campaign_closed` | `campaigns.open = false`, with closing ledger and time recorded |
 | `goal_reached` | the campaign's first goal-reaching ledger and time |
+| `token_allowed` / `token_disallowed` | a replay-safe audit row in `token_events` |
 
 The event layout is documented in
 [`stellariq-contract/docs/events.md`](https://github.com/StellarIQLabs/stellariq-contract/blob/main/docs/events.md).

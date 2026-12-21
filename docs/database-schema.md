@@ -45,6 +45,18 @@ reference for operators and consumers.
 and `donor` indexes support campaign history and donor lookups; `tx_hash` is
 indexed for transaction-level idempotency checks.
 
+## `token_events`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `token` | `text` | Token address whose allowlist status changed. |
+| `action` | `text` | `allowed` or `disallowed`. |
+| `ledger` | `integer` | Ledger containing the event. |
+| `tx_hash` | `text` | Transaction hash containing the event. |
+
+The `(ledger, tx_hash, token, action)` primary key prevents replayed events
+from creating duplicate audit rows.
+
 ## `indexer_state`
 
 | Column | Type | Meaning |

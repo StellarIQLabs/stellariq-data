@@ -23,6 +23,7 @@ flowchart LR
 | `donation_made` | `DonationRecord` | Inserts one `donations` row and raises the campaign total |
 | `campaign_closed` | `CampaignClosedRecord` | Marks the campaign closed, updates its raised total, and records the closing ledger and time |
 | `goal_reached` | `GoalReachedRecord` | Records the first ledger and time when the campaign reached its goal |
+| `token_allowed` / `token_disallowed` | `TokenAllowlistRecord` | Inserts an idempotent allowlist audit row in `token_events` |
 | Unknown, malformed, or unsupported version | `ignored` | No row is written; the reason is logged in the sync result |
 
 ## Tables
@@ -54,6 +55,11 @@ One row per donation receipt.
   when presenting XLM to a user.
 - `ledger_closed_at` is the close time supplied by the RPC event, when present.
 - Replays are safe because inserts use `ON CONFLICT DO NOTHING`.
+
+### `token_events`
+
+One row per token allowlist change. The action records whether the token was
+allowed or disallowed; the composite primary key makes replay idempotent.
 
 ### `indexer_state`
 

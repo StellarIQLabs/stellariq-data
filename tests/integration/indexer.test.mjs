@@ -19,6 +19,8 @@ import {
   campaignCreated,
   donationMade,
   goalReached,
+  tokenAllowed,
+  tokenDisallowed,
 } from "../helpers/events.mjs";
 
 /** RPC stand-in: returns scripted pages in order and records each query. */
@@ -60,6 +62,8 @@ describe("DonationsIndexer", () => {
     (await db.client.query("SELECT * FROM campaigns WHERE id = $1", [id]))[0];
   const donationRows = async () =>
     db.client.query("SELECT * FROM donations ORDER BY receipt_id");
+  const tokenEventRows = async () =>
+    db.client.query("SELECT token, action, ledger, tx_hash FROM token_events ORDER BY ledger, action");
 
   it("indexes a campaign and its donations and saves the cursor", async () => {
     const rpc = new ScriptedRpc([
@@ -236,6 +240,25 @@ describe("DonationsIndexer", () => {
     const replayed = await campaignRow(2);
     assert.equal(replayed.closed_ledger, 130);
     assert.equal(replayed.closed_at.toISOString(), new Date(Date.UTC(2026, 11, 1) + 130 * 5000).toISOString());
+  });
+
+  it("stores token allowlist changes once across replays", async () => {
+    const events = [tokenAllowed(110, TOKEN), tokenDisallowed(120, TOKEN)];
+    const rpc = new ScriptedRpc([page(events, "c1"), page(events, "c-replay")]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+
+    await indexer.syncOnce();
+    assert.deepEqual(
+      (await tokenEventRows()).map(({ token, action, ledger }) => [token, action, ledger]),
+      [
+        [TOKEN, "allowed", 110],
+        [TOKEN, "disallowed", 120],
+      ],
+    );
+
+    const replay = await indexer.backfill(100, 120);
+    assert.equal(replay.events, 2);
+    assert.equal((await tokenEventRows()).length, 2);
   });
 
   it("restarts at the oldest retained ledger when the cursor has expired", async () => {

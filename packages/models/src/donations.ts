@@ -1,6 +1,8 @@
 // StellarIQ Give tables: campaigns and the donation receipts indexed from the
 // donations contract. Amounts are stored in stroops (7 decimals) as numerics.
-import { pgTable, text, numeric, integer, bigint, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, numeric, integer, bigint, boolean, timestamp, primaryKey } from "drizzle-orm/pg-core";
+
+export type TokenEventAction = "allowed" | "disallowed";
 
 export const campaigns = pgTable("campaigns", {
   id: bigint("id", { mode: "number" }).primaryKey(),
@@ -21,6 +23,17 @@ export const campaigns = pgTable("campaigns", {
   goalReachedLedger: integer("goal_reached_ledger"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const tokenEvents = pgTable(
+  "token_events",
+  {
+    token: text("token").notNull(),
+    action: text("action").$type<TokenEventAction>().notNull(),
+    ledger: integer("ledger").notNull(),
+    txHash: text("tx_hash").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.ledger, table.txHash, table.token, table.action] })],
+);
 
 export const donations = pgTable("donations", {
   id: text("id").primaryKey(),
@@ -43,6 +56,7 @@ export const indexerState = pgTable("indexer_state", {
 });
 
 export type Campaign = typeof campaigns.$inferSelect;
+export type TokenEvent = typeof tokenEvents.$inferSelect;
 export type Donation = typeof donations.$inferSelect;
 export type NewDonation = typeof donations.$inferInsert;
 export type IndexerState = typeof indexerState.$inferSelect;

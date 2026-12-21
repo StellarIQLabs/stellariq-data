@@ -155,6 +155,17 @@ export class DonationStore {
             );
             break;
           }
+          case "token_allowed":
+          case "token_disallowed": {
+            const event = r.record;
+            await tx.query(
+              `INSERT INTO token_events (token, action, ledger, tx_hash)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT DO NOTHING`,
+              [event.token, event.action, event.ledger, event.txHash],
+            );
+            break;
+          }
         }
       }
 

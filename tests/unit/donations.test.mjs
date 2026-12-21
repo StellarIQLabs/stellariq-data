@@ -102,7 +102,7 @@ describe("donations decoder", () => {
     for (const name of ["token_allowed", "token_disallowed"]) {
       assert.deepEqual(decoder.decode(ev([name, "CTOKEN"], { version: 1 })), {
         kind: name,
-        record: { token: "CTOKEN", ledger: 42, txHash: "tx1" },
+        record: { token: "CTOKEN", action: name === "token_allowed" ? "allowed" : "disallowed", ledger: 42, txHash: "tx1" },
       });
       assert.equal(decoder.decode(ev([name], { token: "CDATA", version: 1 })).record.token, "CDATA");
       const missing = decoder.decode(ev([name], { version: 1 }));

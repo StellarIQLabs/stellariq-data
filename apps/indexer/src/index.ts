@@ -10,12 +10,13 @@ import { ContractCampaignReader } from "./contract-reader.js";
 import { DonationsIndexer } from "./donations-indexer.js";
 import { StellarRpcClient } from "./rpc.js";
 import { DonationStore } from "./store.js";
+import { createMonitoringServer, DEFAULT_HEALTH_MAX_SYNC_AGE_SECONDS } from "./monitoring.js";
 
 export const SERVICE_NAME = "indexer";
 
 export async function runIndexer(signal: AbortSignal): Promise<void> {
   const config = getConfig();
-  const logger = createLogger(SERVICE_NAME);
+  const logger = createLogger(SERVICE_NAME, config.logLevel);
   const handle = createDb(config.databaseUrl);
   try {
     const sql = fromPostgresJs(handle.client);
@@ -44,8 +45,24 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
       { contractId: config.donationsContractId, ...(startLedger !== undefined ? { startLedger } : {}) },
       logger,
     );
+    const monitor = createMonitoringServer(
+      indexer,
+      rpc,
+      config.indexerHealthMaxSyncAgeSeconds ?? DEFAULT_HEALTH_MAX_SYNC_AGE_SECONDS,
+    );
+    await new Promise<void>((resolve, reject) => {
+      monitor.once("error", reject);
+      monitor.listen(config.indexerPort, "0.0.0.0", () => {
+        monitor.removeListener("error", reject);
+        resolve();
+      });
+    });
     logger.info(`following donations contract ${config.donationsContractId}`);
-    await indexer.run(config.indexerPollMs, signal);
+    try {
+      await indexer.run(config.indexerPollMs, signal);
+    } finally {
+      await new Promise<void>((resolve, reject) => monitor.close((error) => (error ? reject(error) : resolve())));
+    }
   } finally {
     await closeDb(handle);
   }

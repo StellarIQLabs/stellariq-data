@@ -16,6 +16,8 @@ export interface DataLayerConfig {
   /** Delay between polls once the indexer has caught up. */
   indexerPollMs: number;
   indexerPort: number;
+  /** Maximum seconds without a successful sync before /health returns 503. */
+  indexerHealthMaxSyncAgeSeconds: number;
   logLevel: string;
 }
 
@@ -67,6 +69,7 @@ export function getConfig(): DataLayerConfig {
     indexerStartDate,
     indexerPollMs: Number(required("INDEXER_POLL_MS", "5000")),
     indexerPort: Number(required("INDEXER_PORT", "4101")),
+    indexerHealthMaxSyncAgeSeconds: optionalInt("INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS") ?? 120,
     logLevel: required("LOG_LEVEL", "info"),
   };
 }

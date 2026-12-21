@@ -48,6 +48,7 @@ export interface GoalReachedRecord {
   raised: string;
   goal: string;
   ledger: number;
+  goalReachedAt: string | null;
   txHash: string;
 }
 
@@ -253,6 +254,7 @@ export class DonationsDecoder {
               raised: intString(field(data, "raised"), "raised"),
               goal: intString(field(data, "goal"), "goal"),
               ledger: event.ledger,
+              goalReachedAt: event.ledgerClosedAt ?? null,
               txHash: event.txHash,
             },
           };

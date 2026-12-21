@@ -145,6 +145,16 @@ export class DonationStore {
             stats.campaignsClosed += rows.length;
             break;
           }
+          case "goal_reached": {
+            const g = r.record;
+            await tx.query(
+              `UPDATE campaigns
+               SET goal_reached_at = $2, goal_reached_ledger = $3, updated_at = NOW()
+               WHERE id = $1 AND goal_reached_ledger IS NULL`,
+              [g.campaignId, g.goalReachedAt, g.ledger],
+            );
+            break;
+          }
         }
       }
 

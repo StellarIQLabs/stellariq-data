@@ -26,8 +26,8 @@ Within `DonationStore.applyBatch`:
 
 1. Missing campaigns are inserted from contract state with
    `created_ledger = 0`.
-2. `campaign_created`, `donation_made`, and `campaign_closed` results are
-   applied in event order.
+2. `campaign_created`, `donation_made`, `campaign_closed`, and `goal_reached`
+   results are applied in event order.
 3. Donation inserts use `ON CONFLICT DO NOTHING`; campaign totals use the
    contract's running value.
 4. The `indexer_state` row is inserted or updated with the page cursor and

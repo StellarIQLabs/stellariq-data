@@ -108,10 +108,10 @@ testnet deployment is listed under
 
 ## Why are some events ignored?
 
-`goal_reached`, `token_allowed` and `token_disallowed` are decoded but not
-stored yet (the store skips them). Events from other contracts, unknown event names, malformed events
-and events with an unsupported schema `version` are skipped, so a contract
-upgrade cannot write bad rows. See
+`token_allowed` and `token_disallowed` are decoded but not stored yet (the
+store skips them). Events from other contracts, unknown event names, malformed
+events and events with an unsupported schema `version` are skipped, so a
+contract upgrade cannot write bad rows. See
 [Events not stored yet](indexing.md#events-not-stored-yet).
 
 ## Does the app API use this database?

@@ -1,0 +1,2 @@
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS goal_reached_at TIMESTAMPTZ;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS goal_reached_ledger INTEGER;

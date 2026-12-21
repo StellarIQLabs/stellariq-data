@@ -17,6 +17,8 @@ export const campaigns = pgTable("campaigns", {
   createdLedger: integer("created_ledger").notNull(),
   closedLedger: integer("closed_ledger"),
   closedAt: timestamp("closed_at", { withTimezone: true }),
+  goalReachedAt: timestamp("goal_reached_at", { withTimezone: true }),
+  goalReachedLedger: integer("goal_reached_ledger"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

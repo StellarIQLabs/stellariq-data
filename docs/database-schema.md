@@ -22,6 +22,8 @@ reference for operators and consumers.
 | `created_ledger` | `integer` | Ledger where the campaign was created. |
 | `closed_ledger` | `integer` | Ledger where the campaign was closed, when known. |
 | `closed_at` | `timestamptz` | Close time of the ledger that closed the campaign, when known. |
+| `goal_reached_ledger` | `integer` | Ledger where the campaign first reached its goal, when known. |
+| `goal_reached_at` | `timestamptz` | Close time of the ledger where the campaign first reached its goal, when known. |
 | `updated_at` | `timestamptz` | Last database update time. |
 
 ## `donations`

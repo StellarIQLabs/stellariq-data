@@ -66,10 +66,21 @@ describe("donations decoder", () => {
   });
 
   it("decodes goal_reached", () => {
-    const res = decoder.decode(ev(["goal_reached", 4], { raised: 1000000000n, goal: 900000000n, version: 1 }));
+    const raw = {
+      ...ev(["goal_reached", 4], { raised: 1000000000n, goal: 900000000n, version: 1 }),
+      ledgerClosedAt: "2026-12-19T12:00:00Z",
+    };
+    const res = decoder.decode(raw);
     assert.deepEqual(res, {
       kind: "goal_reached",
-      record: { campaignId: 4, raised: "1000000000", goal: "900000000", ledger: 42, txHash: "tx1" },
+      record: {
+        campaignId: 4,
+        raised: "1000000000",
+        goal: "900000000",
+        ledger: 42,
+        goalReachedAt: "2026-12-19T12:00:00Z",
+        txHash: "tx1",
+      },
     });
   });
 

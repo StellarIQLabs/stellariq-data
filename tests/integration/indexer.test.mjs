@@ -93,6 +93,8 @@ describe("DonationsIndexer", () => {
     assert.equal(c.open, true);
     assert.equal(Number(c.donor_count), 2);
     assert.equal(Number(c.donation_count), 2);
+    assert.equal(c.goal_reached_ledger, 130);
+    assert.equal(c.goal_reached_at.toISOString(), new Date(Date.UTC(2026, 11, 1) + 130 * 5000).toISOString());
 
     const d = await donationRows();
     assert.deepEqual(d.map((r) => [r.receipt_id, r.donor, r.amount, r.raised_after]), [
@@ -119,14 +121,23 @@ describe("DonationsIndexer", () => {
   });
 
   it("never stores a receipt twice when a range is replayed", async () => {
-    const events = [campaignCreated(110, 1), donationMade(120, 1, DONOR_A, 1, 10n, 10n)];
-    const rpc = new ScriptedRpc([page(events, "c1"), page(events, "c-replay")]);
+    const events = [
+      campaignCreated(110, 1),
+      donationMade(120, 1, DONOR_A, 1, 10n, 10n),
+      goalReached(130, 1, 10n, 10n),
+    ];
+    const replayEvents = [
+      campaignCreated(110, 1),
+      donationMade(120, 1, DONOR_A, 1, 10n, 10n),
+      goalReached(150, 1, 15n, 10n),
+    ];
+    const rpc = new ScriptedRpc([page(events, "c1"), page(replayEvents, "c-replay")]);
     const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
     await indexer.syncOnce();
 
     const replay = await indexer.backfill(100, 200);
 
-    assert.equal(replay.events, 2);
+    assert.equal(replay.events, 3);
     assert.equal(replay.donationsInserted, 0);
     assert.equal(replay.campaignsCreated, 0);
     assert.equal((await donationRows()).length, 1);
@@ -134,6 +145,11 @@ describe("DonationsIndexer", () => {
     assert.equal(replayedCampaign.raised, "10");
     assert.equal(Number(replayedCampaign.donor_count), 1);
     assert.equal(Number(replayedCampaign.donation_count), 1);
+    assert.equal(replayedCampaign.goal_reached_ledger, 130);
+    assert.equal(
+      replayedCampaign.goal_reached_at.toISOString(),
+      new Date(Date.UTC(2026, 11, 1) + 130 * 5000).toISOString(),
+    );
     assert.equal((await store.getCursor(CONTRACT)).cursor, "c1", "backfill leaves the cursor alone");
   });
 

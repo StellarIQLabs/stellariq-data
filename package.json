@@ -38,6 +38,6 @@
     "debug": "^4.4.3",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^6.2.0",
-    "postgres": "^3.4.11"
+    "postgres": "^4.3.0"
   }
 }

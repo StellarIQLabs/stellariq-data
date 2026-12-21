@@ -15,6 +15,8 @@ reference for operators and consumers.
 | `token` | `text` | Token contract/address used for donations. |
 | `goal` | `numeric(38,0)` | Goal in the token's smallest unit. |
 | `raised` | `numeric(38,0)` | Current total raised in the smallest unit. |
+| `donor_count` | `bigint` | Number of distinct donors to the campaign. |
+| `donation_count` | `bigint` | Number of indexed donation receipts. |
 | `deadline` | `bigint` | Contract deadline value. |
 | `open` | `boolean` | Whether the campaign accepts new donations. |
 | `created_ledger` | `integer` | Ledger where the campaign was created. |

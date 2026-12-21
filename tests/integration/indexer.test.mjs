@@ -91,6 +91,8 @@ describe("DonationsIndexer", () => {
     assert.equal(c.raised, "1000000000");
     assert.equal(c.created_ledger, 110);
     assert.equal(c.open, true);
+    assert.equal(Number(c.donor_count), 2);
+    assert.equal(Number(c.donation_count), 2);
 
     const d = await donationRows();
     assert.deepEqual(d.map((r) => [r.receipt_id, r.donor, r.amount, r.raised_after]), [
@@ -128,7 +130,10 @@ describe("DonationsIndexer", () => {
     assert.equal(replay.donationsInserted, 0);
     assert.equal(replay.campaignsCreated, 0);
     assert.equal((await donationRows()).length, 1);
-    assert.equal((await campaignRow(1)).raised, "10");
+    const replayedCampaign = await campaignRow(1);
+    assert.equal(replayedCampaign.raised, "10");
+    assert.equal(Number(replayedCampaign.donor_count), 1);
+    assert.equal(Number(replayedCampaign.donation_count), 1);
     assert.equal((await store.getCursor(CONTRACT)).cursor, "c1", "backfill leaves the cursor alone");
   });
 
@@ -191,6 +196,8 @@ describe("DonationsIndexer", () => {
     const c = await campaignRow(9);
     assert.equal(Number(c.id), Number(rows[0].campaign_id), "donation references the seeded campaign");
     assert.equal(c.raised, "125");
+    assert.equal(Number(c.donor_count), 1);
+    assert.equal(Number(c.donation_count), 1);
   });
 
   it("marks a campaign closed", async () => {

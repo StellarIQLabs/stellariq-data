@@ -10,6 +10,8 @@ export const campaigns = pgTable("campaigns", {
   token: text("token").notNull(),
   goal: numeric("goal", { precision: 38, scale: 0 }).notNull(),
   raised: numeric("raised", { precision: 38, scale: 0 }).notNull().default("0"),
+  donorCount: bigint("donor_count", { mode: "number" }).notNull().default(0),
+  donationCount: bigint("donation_count", { mode: "number" }).notNull().default(0),
   deadline: bigint("deadline", { mode: "number" }).notNull(),
   open: boolean("open").notNull().default(true),
   createdLedger: integer("created_ledger").notNull(),

@@ -20,6 +20,9 @@
     "test": "npm run build && node scripts/check-schema.mjs && node --test $(find tests -name '*.test.mjs')",
     "test:report": "node scripts/check-schema.mjs && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-report.xml $(find tests -name '*.test.mjs')"
   },
+  "lint-staged": {
+    "*.{js,mjs,cjs,ts,mts,cts}": "eslint"
+  },
   "engines": {
     "node": ">=20"
   },

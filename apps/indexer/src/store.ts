@@ -117,8 +117,18 @@ export class DonationStore {
               // The contract reports the running total, so take the largest
               // value seen rather than adding amounts (safe under replays).
               await tx.query(
-                `UPDATE campaigns SET raised = GREATEST(raised, $2::numeric), updated_at = NOW() WHERE id = $1`,
-                [d.campaignId, d.raisedAfter],
+                `UPDATE campaigns
+                 SET raised = GREATEST(raised, $2::numeric),
+                     donation_count = donation_count + 1,
+                     donor_count = donor_count + CASE
+                       WHEN NOT EXISTS (
+                         SELECT 1 FROM donations
+                         WHERE campaign_id = $1 AND donor = $3 AND id <> $4
+                       ) THEN 1 ELSE 0
+                     END,
+                     updated_at = NOW()
+                 WHERE id = $1`,
+                [d.campaignId, d.raisedAfter, d.donor, d.id],
               );
             }
             break;

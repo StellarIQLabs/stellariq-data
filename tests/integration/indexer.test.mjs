@@ -193,6 +193,51 @@ describe("DonationsIndexer", () => {
     assert.equal(c.raised, "125");
   });
 
+  it("skips non-positive donation amounts, counts them, and logs a warning", async () => {
+    const warnings = [];
+    const logger = { debug() {}, info() {}, warn: (message) => warnings.push(message), error() {} };
+    const safeStore = new DonationStore(db.client, undefined, undefined, logger);
+    const record = (receiptId, amount) => ({
+      kind: "donation",
+      record: {
+        id: `${CONTRACT}:${receiptId}`,
+        receiptId: String(receiptId),
+        campaignId: 19,
+        donor: DONOR_A,
+        amount: String(amount),
+        raisedAfter: "50",
+        ledger: 120,
+        ledgerClosedAt: null,
+        txHash: `tx-${receiptId}`,
+      },
+    });
+
+    const stats = await safeStore.applyBatch(
+      CONTRACT,
+      [record(1, 10), record(2, 0), record(3, -5)],
+      [
+        {
+          id: 19,
+          creator: CREATOR,
+          beneficiary: CHARITY,
+          token: TOKEN,
+          goal: "1000",
+          raised: "0",
+          deadline: 1_900_000_000,
+          open: true,
+        },
+      ],
+    );
+
+    assert.equal(stats.donationsInserted, 1);
+    assert.equal(stats.donationsSkipped, 2);
+    assert.deepEqual((await donationRows()).map((row) => row.amount), ["10"]);
+    assert.equal((await campaignRow(19)).raised, "50");
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0], /receipt 2 with non-positive amount 0/);
+    assert.match(warnings[1], /receipt 3 with non-positive amount -5/);
+  });
+
   it("marks a campaign closed", async () => {
     const rpc = new ScriptedRpc([
       page([campaignCreated(110, 2), donationMade(120, 2, DONOR_A, 1, 9n, 9n), campaignClosed(130, 2, 9n)], "c1"),

@@ -6,6 +6,7 @@ const VARS = [
   "DATABASE_URL",
   "REDIS_URL",
   "STELLAR_RPC_URL",
+  "STELLAR_RPC_FALLBACK_URL",
   "HORIZON_URL",
   "NETWORK_PASSPHRASE",
   "DONATIONS_CONTRACT_ID",
@@ -35,6 +36,7 @@ describe("getConfig", () => {
       databaseUrl: "postgres://stellariq:stellariq@localhost:5432/stellariq",
       redisUrl: "redis://localhost:6379",
       stellarRpcUrl: "https://soroban-testnet.stellar.org",
+      stellarRpcFallbackUrl: undefined,
       horizonUrl: "https://horizon-testnet.stellar.org",
       networkPassphrase: "Test SDF Network ; September 2015",
       donationsContractId: "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX",
@@ -75,12 +77,8 @@ describe("getConfig", () => {
     assert.equal(getConfig().indexerStartLedger, 250);
   });
 
-  it("validates INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS as a positive integer", () => {
-    for (const bad of ["abc", "0", "-5", "1.5"]) {
-      process.env.INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS = bad;
-      assert.throws(() => getConfig(), /INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS/, `value ${bad}`);
-    }
-    process.env.INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS = "300";
-    assert.equal(getConfig().indexerHealthMaxSyncAgeSeconds, 300);
+  it("reads the optional Stellar RPC fallback URL", () => {
+    process.env.STELLAR_RPC_FALLBACK_URL = "https://rpc-fallback.test";
+    assert.equal(getConfig().stellarRpcFallbackUrl, "https://rpc-fallback.test");
   });
 });

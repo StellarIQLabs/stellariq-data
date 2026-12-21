@@ -23,11 +23,15 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
     const applied = await runMigrations(sql);
     if (applied.length) logger.info(`applied migrations ${applied.join(", ")}`);
 
-    const rpc = new StellarRpcClient({ rpcUrl: config.stellarRpcUrl, horizonUrl: config.horizonUrl });
+    const rpc = new StellarRpcClient({
+      rpcUrl: config.stellarRpcUrl,
+      rpcFallbackUrl: config.stellarRpcFallbackUrl,
+      horizonUrl: config.horizonUrl,
+    });
     const queue = createQueue(config.redisUrl);
     const store = new DonationStore(sql, queue, (err, event) => {
       logger.warn(`failed to publish live donation receipt ${event.receiptId}: ${(err as Error).message}`);
-    });
+    }, logger);
     let startLedger = config.indexerStartLedger;
     if (startLedger === undefined && config.indexerStartDate !== undefined) {
       const saved = await store.getCursor(config.donationsContractId);

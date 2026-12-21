@@ -90,6 +90,7 @@ run more than once.
 | `DATABASE_URL` | `postgres://stellariq:stellariq@localhost:5432/stellariq` | Postgres |
 | `REDIS_URL` | `redis://localhost:6379` | cache and pub/sub helpers in `packages/core` |
 | `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org` | Soroban RPC |
+| `STELLAR_RPC_FALLBACK_URL` | — | Optional Soroban RPC endpoint used if the primary fails |
 | `HORIZON_URL` | `https://horizon-testnet.stellar.org` | Horizon |
 | `NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` | network identity |
 | `DONATIONS_CONTRACT_ID` | testnet deployment | contract to index |

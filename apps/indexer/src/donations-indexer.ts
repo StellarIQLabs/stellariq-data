@@ -19,6 +19,16 @@ export interface IndexerOptions {
   /** First ledger to read when there is no saved cursor. Defaults to the oldest ledger RPC still has. */
   startLedger?: number;
   pageSize?: number;
+  /** Injectable random source for deterministic retry jitter tests. */
+  random?: () => number;
+}
+
+export interface IndexerMetrics {
+  eventsHandled: number;
+  donationsInserted: number;
+  errors: number;
+  lastLedger: number;
+  lastSyncAt: number | null;
 }
 
 export interface SyncResult extends ApplyStats {
@@ -35,6 +45,14 @@ const quietLogger: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 export class DonationsIndexer {
   private readonly decoder: DonationsDecoder;
   private readonly pageSize: number;
+  private readonly random: () => number;
+  private readonly metrics: IndexerMetrics = {
+    eventsHandled: 0,
+    donationsInserted: 0,
+    errors: 0,
+    lastLedger: 0,
+    lastSyncAt: null,
+  };
 
   constructor(
     private readonly rpc: Pick<StellarRpcClient, "getEvents" | "getHealth">,
@@ -45,6 +63,11 @@ export class DonationsIndexer {
   ) {
     this.decoder = new DonationsDecoder(options.contractId);
     this.pageSize = options.pageSize ?? 100;
+    this.random = options.random ?? Math.random;
+  }
+
+  getMetrics(): Readonly<IndexerMetrics> {
+    return { ...this.metrics };
   }
 
   /** Reads one page of events after the saved cursor and stores it. */
@@ -80,6 +103,10 @@ export class DonationsIndexer {
       cursor: page.cursor || saved?.cursor || null,
       lastLedger,
     });
+    this.metrics.eventsHandled += page.events.length;
+    this.metrics.donationsInserted += stats.donationsInserted;
+    this.metrics.lastLedger = lastLedger;
+    this.metrics.lastSyncAt = Date.now();
     if (page.events.length > 0) {
       this.logger.info(
         `ledger ${lastLedger}: ${page.events.length} events, ${stats.donationsInserted} new donations, ` +
@@ -145,7 +172,8 @@ export class DonationsIndexer {
         if (!result.caughtUp) wait = 0;
       } catch (err) {
         failures += 1;
-        wait = Math.min(pollMs * 2 ** failures, 60_000);
+        this.metrics.errors += 1;
+        wait = retryDelay(pollMs, failures, this.random);
         this.logger.error(`sync failed (attempt ${failures}): ${(err as Error).message}; retrying in ${wait} ms`);
       }
       if (wait > 0) await sleep(wait, signal);
@@ -192,6 +220,11 @@ export class DonationsIndexer {
     }
     return seeded;
   }
+}
+
+export function retryDelay(pollMs: number, failures: number, random: () => number = Math.random): number {
+  const backoff = Math.min(pollMs * 2 ** failures, 60_000);
+  return Math.round(backoff * (1 + random() * 0.2));
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {

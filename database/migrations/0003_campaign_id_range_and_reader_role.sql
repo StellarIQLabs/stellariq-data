@@ -7,6 +7,12 @@ ALTER TABLE donations ADD CONSTRAINT donations_campaign_id_fkey
 
 -- NOLOGIN keeps this as a privilege role. Grant it to a dedicated login used
 -- by the history API after provisioning that login outside the migration.
-CREATE ROLE stellariq_reader NOLOGIN;
+DO $$
+BEGIN
+  CREATE ROLE stellariq_reader NOLOGIN;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END
+$$;
 GRANT USAGE ON SCHEMA public TO stellariq_reader;
 GRANT SELECT ON TABLE campaigns, donations TO stellariq_reader;

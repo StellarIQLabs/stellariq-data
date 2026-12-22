@@ -8,7 +8,10 @@ import { createTestDb } from "../tests/helpers/pglite.mjs";
 
 const normalizeType = (type) => type.toLowerCase().replace(/\s*,\s*/g, ",").trim();
 
-export async function checkSchema(client, tables = [models.campaigns, models.donations, models.indexerState]) {
+export async function checkSchema(
+  client,
+  tables = [models.campaigns, models.donations, models.indexerState, models.tokenEvents],
+) {
   const expected = new Map();
   for (const table of tables) {
     const name = getTableName(table);

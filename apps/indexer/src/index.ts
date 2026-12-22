@@ -11,6 +11,7 @@ import { fromPostgresJs } from "../../../database/sql.js";
 import { ContractCampaignReader } from "./contract-reader.js";
 import { DonationsIndexer } from "./donations-indexer.js";
 import { StellarRpcClient } from "./rpc.js";
+import { scheduleCampaignConsistency } from "./consistency.js";
 import { DonationStore } from "./store.js";
 import { createMonitoringServer, DEFAULT_HEALTH_MAX_SYNC_AGE_SECONDS } from "./monitoring.js";
 
@@ -52,10 +53,11 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
         );
       }
     }
+    const campaignReader = new ContractCampaignReader(rpc, config.donationsContractId, config.networkPassphrase);
     const indexer = new DonationsIndexer(
       rpc,
       store,
-      new ContractCampaignReader(rpc, config.donationsContractId, config.networkPassphrase),
+      campaignReader,
       { contractId: config.donationsContractId, ...(startLedger !== undefined ? { startLedger } : {}) },
       logger,
     );
@@ -72,9 +74,14 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
       });
     });
     logger.info(`following donations contract ${config.donationsContractId}`);
+    const stopConsistency = scheduleCampaignConsistency(
+      { sql, source: campaignReader, contractId: config.donationsContractId, queue, logger },
+      signal,
+    );
     try {
       await indexer.run(config.indexerPollMs, signal);
     } finally {
+      stopConsistency();
       await new Promise<void>((resolve, reject) => monitor.close((error) => (error ? reject(error) : resolve())));
     }
   } finally {

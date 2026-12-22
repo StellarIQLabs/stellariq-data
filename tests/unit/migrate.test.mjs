@@ -31,6 +31,7 @@ describe("runMigrations", () => {
       await assert.rejects(client.query("INSERT INTO donations (id, contract_id, receipt_id, campaign_id, donor, amount, ledger, tx_hash) VALUES ('d', 'c', 1, 1, 'a', 0, 1, 'tx')"));
       await client.query("INSERT INTO donations (id, contract_id, receipt_id, campaign_id, donor, amount, ledger, tx_hash) VALUES ('large', 'c', 9007199254740993, 1, 'a', 1, 1, 'tx')");
       await client.query("INSERT INTO donations (id, contract_id, receipt_id, campaign_id, donor, amount, ledger, tx_hash) VALUES ('second-donor', 'c', 2, 1, 'b', 1, 1, 'tx')");
+      await assert.rejects(client.query("INSERT INTO donations (id, contract_id, receipt_id, campaign_id, donor, amount, ledger, tx_hash) VALUES ('dup', 'c', 2, 1, 'b', 1, 1, 'tx')"));
       await assert.rejects(client.query("INSERT INTO donations (id, contract_id, receipt_id, campaign_id, donor, amount, ledger, tx_hash) VALUES ('other', 'other', 3, 1, 'b', 1, 1, 'tx')"));
       const [large] = await client.query("SELECT receipt_id::text AS receipt_id FROM donations WHERE id = 'large'");
       assert.equal(large.receipt_id, "9007199254740993");

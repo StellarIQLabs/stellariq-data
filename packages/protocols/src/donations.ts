@@ -7,6 +7,7 @@
 // the fields marked `#[topic]`; the remaining fields arrive as a data map.
 // Amounts are i128 in stroops (7 decimals) and are kept as integer strings.
 import type { RawEvent } from "./events.js";
+import { isStellarAddress, type StellarAddressKind } from "./address.js";
 
 export const DONATIONS_PROTOCOL = "stellariq-give";
 
@@ -119,6 +120,21 @@ const KNOWN_EVENTS = new Set([
   "token_disallowed",
 ]);
 
+/**
+ * Address-valued field. Accepts a G or C strkey (or only `kind` when given) and
+ * rejects anything else, so a stringified object such as "[object Object]" is
+ * never stored.
+ */
+function address(value: unknown, key: string, kind?: StellarAddressKind): string {
+  const valid = kind
+    ? isStellarAddress(value, kind)
+    : isStellarAddress(value, "account") || isStellarAddress(value, "contract");
+  if (!valid) {
+    throw new Error(`field "${key}" is not a valid Stellar address`);
+  }
+  return value as string;
+}
+
 /** Optional string field: absent or null means not set. */
 function optionalString(data: DataMap, key: string): string | undefined {
   const value = data[key];
@@ -148,9 +164,9 @@ export function decodeCampaignCreated(
 ): CampaignCreatedRecord {
   return {
     campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
-    creator: String(field(data, "creator")),
-    beneficiary: String(field(data, "beneficiary")),
-    token: String(field(data, "token")),
+    creator: address(field(data, "creator"), "creator"),
+    beneficiary: address(field(data, "beneficiary"), "beneficiary"),
+    token: address(field(data, "token"), "token", "contract"),
     goal: positiveIntString(field(data, "goal"), "goal"),
     deadline: toNumber(field(data, "deadline"), "deadline"),
     ledger: event.ledger,
@@ -176,7 +192,7 @@ export function decodeDonationMade(
     id: `${contractId}:${receiptId}`,
     receiptId,
     campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
-    donor: String(topic(topics, 1, "donor")),
+    donor: address(topic(topics, 1, "donor"), "donor"),
     amount,
     raisedAfter,
     ...(memo === undefined ? {} : { memo }),

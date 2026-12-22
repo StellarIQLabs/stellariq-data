@@ -12,3 +12,4 @@ data/
 dist/
 .vscode/*
 !.vscode/extensions.json
+fix.md

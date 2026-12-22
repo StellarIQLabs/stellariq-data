@@ -80,3 +80,19 @@ export function goalReached(ledger, campaignId, raised, goal) {
     ),
   );
 }
+
+export function tokenAllowed(ledger, token) {
+  return tokenAllowlistEvent("token_allowed", ledger, token);
+}
+
+export function tokenDisallowed(ledger, token) {
+  return tokenAllowlistEvent("token_disallowed", ledger, token);
+}
+
+function tokenAllowlistEvent(name, ledger, token) {
+  return event(
+    ledger,
+    [sym(name), nativeToScVal(token, { type: "address" })],
+    map({ version: 1 }, { version: ["symbol", "u32"] }),
+  );
+}

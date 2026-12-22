@@ -39,6 +39,7 @@ export interface CampaignClosedRecord {
   campaignId: number;
   raised: string;
   ledger: number;
+  closedAt: string | null;
   txHash: string;
 }
 
@@ -47,11 +48,13 @@ export interface GoalReachedRecord {
   raised: string;
   goal: string;
   ledger: number;
+  goalReachedAt: string | null;
   txHash: string;
 }
 
 export interface TokenAllowlistRecord {
   token: string;
+  action: "allowed" | "disallowed";
   ledger: number;
   txHash: string;
 }
@@ -193,6 +196,7 @@ export function decodeCampaignClosed(
     campaignId: toNumber(topic(topics, 0, "campaign_id"), "campaign_id"),
     raised: intString(field(data, "raised"), "raised"),
     ledger: event.ledger,
+    closedAt: event.ledgerClosedAt ?? null,
     txHash: event.txHash
   };
 }
@@ -251,13 +255,20 @@ export class DonationsDecoder {
               raised: intString(field(data, "raised"), "raised"),
               goal: intString(field(data, "goal"), "goal"),
               ledger: event.ledger,
+              goalReachedAt: event.ledgerClosedAt ?? null,
               txHash: event.txHash,
             },
           };
         case "token_allowed":
         case "token_disallowed": {
           // The token is a `#[topic]` in the contract; fall back to the data map.
-          const record = { token: String(topics[0] ?? field(data, "token")), ledger: event.ledger, txHash: event.txHash };
+          const action: TokenAllowlistRecord["action"] = name === "token_allowed" ? "allowed" : "disallowed";
+          const record = {
+            token: String(topics[0] ?? field(data, "token")),
+            action,
+            ledger: event.ledger,
+            txHash: event.txHash,
+          };
           return name === "token_allowed" ? { kind: "token_allowed", record } : { kind: "token_disallowed", record };
         }
         default:

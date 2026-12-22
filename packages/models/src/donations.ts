@@ -1,6 +1,8 @@
 // StellarIQ Give tables: campaigns and the donation receipts indexed from the
 // donations contract. Amounts are stored in stroops (7 decimals) as numerics.
-import { pgTable, text, numeric, integer, bigint, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, numeric, integer, bigint, boolean, timestamp, primaryKey } from "drizzle-orm/pg-core";
+
+export type TokenEventAction = "allowed" | "disallowed";
 
 export const campaigns = pgTable("campaigns", {
   id: bigint("id", { mode: "number" }).primaryKey(),
@@ -10,11 +12,28 @@ export const campaigns = pgTable("campaigns", {
   token: text("token").notNull(),
   goal: numeric("goal", { precision: 38, scale: 0 }).notNull(),
   raised: numeric("raised", { precision: 38, scale: 0 }).notNull().default("0"),
+  donorCount: bigint("donor_count", { mode: "number" }).notNull().default(0),
+  donationCount: bigint("donation_count", { mode: "number" }).notNull().default(0),
   deadline: bigint("deadline", { mode: "number" }).notNull(),
   open: boolean("open").notNull().default(true),
   createdLedger: integer("created_ledger").notNull(),
+  closedLedger: integer("closed_ledger"),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  goalReachedAt: timestamp("goal_reached_at", { withTimezone: true }),
+  goalReachedLedger: integer("goal_reached_ledger"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const tokenEvents = pgTable(
+  "token_events",
+  {
+    token: text("token").notNull(),
+    action: text("action").$type<TokenEventAction>().notNull(),
+    ledger: integer("ledger").notNull(),
+    txHash: text("tx_hash").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.ledger, table.txHash, table.token, table.action] })],
+);
 
 export const donations = pgTable("donations", {
   id: text("id").primaryKey(),
@@ -37,6 +56,7 @@ export const indexerState = pgTable("indexer_state", {
 });
 
 export type Campaign = typeof campaigns.$inferSelect;
+export type TokenEvent = typeof tokenEvents.$inferSelect;
 export type Donation = typeof donations.$inferSelect;
 export type NewDonation = typeof donations.$inferInsert;
 export type IndexerState = typeof indexerState.$inferSelect;

@@ -92,10 +92,11 @@ node scripts/backfill.mjs <fromLedger> <toLedger>
 Re-reads a range and adds anything missing. It does not move the cursor, so it
 is safe to run beside the indexer. The range must be inside the RPC window.
 
-## Events not stored yet
+## Token allowlist events
 
-`goal_reached`, `token_allowed` and `token_disallowed` are decoded, but the
-store does not write them yet. They can be stored without changing existing tables.
+`token_allowed` and `token_disallowed` are stored in `token_events` with the
+token address, action, ledger, and transaction hash. Replays do not create
+duplicate rows.
 
 ## Live donations channel
 

@@ -19,6 +19,8 @@ import {
   campaignCreated,
   donationMade,
   goalReached,
+  tokenAllowed,
+  tokenDisallowed,
 } from "../helpers/events.mjs";
 
 /** RPC stand-in: returns scripted pages in order and records each query. */
@@ -60,6 +62,8 @@ describe("DonationsIndexer", () => {
     (await db.client.query("SELECT * FROM campaigns WHERE id = $1", [id]))[0];
   const donationRows = async () =>
     db.client.query("SELECT * FROM donations ORDER BY receipt_id");
+  const tokenEventRows = async () =>
+    db.client.query("SELECT token, action, ledger, tx_hash FROM token_events ORDER BY ledger, action");
 
   it("indexes a campaign and its donations and saves the cursor", async () => {
     const rpc = new ScriptedRpc([
@@ -91,6 +95,10 @@ describe("DonationsIndexer", () => {
     assert.equal(c.raised, "1000000000");
     assert.equal(c.created_ledger, 110);
     assert.equal(c.open, true);
+    assert.equal(Number(c.donor_count), 2);
+    assert.equal(Number(c.donation_count), 2);
+    assert.equal(c.goal_reached_ledger, 130);
+    assert.equal(c.goal_reached_at.toISOString(), new Date(Date.UTC(2026, 11, 1) + 130 * 5000).toISOString());
 
     const d = await donationRows();
     assert.deepEqual(d.map((r) => [r.receipt_id, r.donor, r.amount, r.raised_after]), [
@@ -117,18 +125,35 @@ describe("DonationsIndexer", () => {
   });
 
   it("never stores a receipt twice when a range is replayed", async () => {
-    const events = [campaignCreated(110, 1), donationMade(120, 1, DONOR_A, 1, 10n, 10n)];
-    const rpc = new ScriptedRpc([page(events, "c1"), page(events, "c-replay")]);
+    const events = [
+      campaignCreated(110, 1),
+      donationMade(120, 1, DONOR_A, 1, 10n, 10n),
+      goalReached(130, 1, 10n, 10n),
+    ];
+    const replayEvents = [
+      campaignCreated(110, 1),
+      donationMade(120, 1, DONOR_A, 1, 10n, 10n),
+      goalReached(150, 1, 15n, 10n),
+    ];
+    const rpc = new ScriptedRpc([page(events, "c1"), page(replayEvents, "c-replay")]);
     const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
     await indexer.syncOnce();
 
     const replay = await indexer.backfill(100, 200);
 
-    assert.equal(replay.events, 2);
+    assert.equal(replay.events, 3);
     assert.equal(replay.donationsInserted, 0);
     assert.equal(replay.campaignsCreated, 0);
     assert.equal((await donationRows()).length, 1);
-    assert.equal((await campaignRow(1)).raised, "10");
+    const replayedCampaign = await campaignRow(1);
+    assert.equal(replayedCampaign.raised, "10");
+    assert.equal(Number(replayedCampaign.donor_count), 1);
+    assert.equal(Number(replayedCampaign.donation_count), 1);
+    assert.equal(replayedCampaign.goal_reached_ledger, 130);
+    assert.equal(
+      replayedCampaign.goal_reached_at.toISOString(),
+      new Date(Date.UTC(2026, 11, 1) + 130 * 5000).toISOString(),
+    );
     assert.equal((await store.getCursor(CONTRACT)).cursor, "c1", "backfill leaves the cursor alone");
   });
 
@@ -191,6 +216,8 @@ describe("DonationsIndexer", () => {
     const c = await campaignRow(9);
     assert.equal(Number(c.id), Number(rows[0].campaign_id), "donation references the seeded campaign");
     assert.equal(c.raised, "125");
+    assert.equal(Number(c.donor_count), 1);
+    assert.equal(Number(c.donation_count), 1);
   });
 
   it("skips non-positive donation amounts, counts them, and logs a warning", async () => {
@@ -241,6 +268,7 @@ describe("DonationsIndexer", () => {
   it("marks a campaign closed", async () => {
     const rpc = new ScriptedRpc([
       page([campaignCreated(110, 2), donationMade(120, 2, DONOR_A, 1, 9n, 9n), campaignClosed(130, 2, 9n)], "c1"),
+      page([campaignClosed(150, 2, 12n)], "c2"),
     ]);
     const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
     const result = await indexer.syncOnce();
@@ -249,6 +277,33 @@ describe("DonationsIndexer", () => {
     const c = await campaignRow(2);
     assert.equal(c.open, false);
     assert.equal(c.raised, "9");
+    assert.equal(c.closed_ledger, 130);
+    assert.equal(c.closed_at.toISOString(), new Date(Date.UTC(2026, 11, 1) + 130 * 5000).toISOString());
+
+    const replay = await indexer.backfill(150, 150);
+    assert.equal(replay.campaignsClosed, 0);
+    const replayed = await campaignRow(2);
+    assert.equal(replayed.closed_ledger, 130);
+    assert.equal(replayed.closed_at.toISOString(), new Date(Date.UTC(2026, 11, 1) + 130 * 5000).toISOString());
+  });
+
+  it("stores token allowlist changes once across replays", async () => {
+    const events = [tokenAllowed(110, TOKEN), tokenDisallowed(120, TOKEN)];
+    const rpc = new ScriptedRpc([page(events, "c1"), page(events, "c-replay")]);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+
+    await indexer.syncOnce();
+    assert.deepEqual(
+      (await tokenEventRows()).map(({ token, action, ledger }) => [token, action, ledger]),
+      [
+        [TOKEN, "allowed", 110],
+        [TOKEN, "disallowed", 120],
+      ],
+    );
+
+    const replay = await indexer.backfill(100, 120);
+    assert.equal(replay.events, 2);
+    assert.equal((await tokenEventRows()).length, 2);
   });
 
   it("restarts at the oldest retained ledger when the cursor has expired", async () => {

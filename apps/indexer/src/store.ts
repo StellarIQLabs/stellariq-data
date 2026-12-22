@@ -131,8 +131,18 @@ export class DonationStore {
               // The contract reports the running total, so take the largest
               // value seen rather than adding amounts (safe under replays).
               await tx.query(
-                `UPDATE campaigns SET raised = GREATEST(raised, $2::numeric), updated_at = NOW() WHERE id = $1`,
-                [d.campaignId, d.raisedAfter],
+                `UPDATE campaigns
+                 SET raised = GREATEST(raised, $2::numeric),
+                     donation_count = donation_count + 1,
+                     donor_count = donor_count + CASE
+                       WHEN NOT EXISTS (
+                         SELECT 1 FROM donations
+                         WHERE campaign_id = $1 AND donor = $3 AND id <> $4
+                       ) THEN 1 ELSE 0
+                     END,
+                     updated_at = NOW()
+                 WHERE id = $1`,
+                [d.campaignId, d.raisedAfter, d.donor, d.id],
               );
             }
             break;
@@ -140,11 +150,34 @@ export class DonationStore {
           case "campaign_closed": {
             const c = r.record;
             const rows = await tx.query(
-              `UPDATE campaigns SET open = FALSE, raised = GREATEST(raised, $2::numeric), updated_at = NOW()
+              `UPDATE campaigns
+               SET open = FALSE, raised = GREATEST(raised, $2::numeric),
+                   closed_ledger = $3, closed_at = $4, updated_at = NOW()
                WHERE id = $1 AND open RETURNING id`,
-              [c.campaignId, c.raised],
+              [c.campaignId, c.raised, c.ledger, c.closedAt],
             );
             stats.campaignsClosed += rows.length;
+            break;
+          }
+          case "goal_reached": {
+            const g = r.record;
+            await tx.query(
+              `UPDATE campaigns
+               SET goal_reached_at = $2, goal_reached_ledger = $3, updated_at = NOW()
+               WHERE id = $1 AND goal_reached_ledger IS NULL`,
+              [g.campaignId, g.goalReachedAt, g.ledger],
+            );
+            break;
+          }
+          case "token_allowed":
+          case "token_disallowed": {
+            const event = r.record;
+            await tx.query(
+              `INSERT INTO token_events (token, action, ledger, tx_hash)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT DO NOTHING`,
+              [event.token, event.action, event.ledger, event.txHash],
+            );
             break;
           }
         }

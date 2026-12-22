@@ -35,9 +35,18 @@ describe("donations decoder", () => {
   });
 
   it("decodes campaign_closed", () => {
-    const res = decoder.decode(ev(["campaign_closed", 3], { raised: "0", version: 1 }));
+    const raw = { ...ev(["campaign_closed", 3], { raised: "0", version: 1 }), ledgerClosedAt: "2026-12-19T12:00:00Z" };
+    const res = decoder.decode(raw);
     assert.equal(res.kind, "campaign_closed");
     assert.equal(res.record.campaignId, 3);
+    assert.equal(res.record.ledger, 42);
+    assert.equal(res.record.closedAt, "2026-12-19T12:00:00Z");
+  });
+
+  it("allows campaign_closed events without a ledger close time", () => {
+    const res = decoder.decode(ev(["campaign_closed", 3], { raised: "0", version: 1 }));
+    assert.equal(res.kind, "campaign_closed");
+    assert.equal(res.record.closedAt, null);
   });
 
   it("decodes the optional donor memo", () => {
@@ -57,10 +66,21 @@ describe("donations decoder", () => {
   });
 
   it("decodes goal_reached", () => {
-    const res = decoder.decode(ev(["goal_reached", 4], { raised: 1000000000n, goal: 900000000n, version: 1 }));
+    const raw = {
+      ...ev(["goal_reached", 4], { raised: 1000000000n, goal: 900000000n, version: 1 }),
+      ledgerClosedAt: "2026-12-19T12:00:00Z",
+    };
+    const res = decoder.decode(raw);
     assert.deepEqual(res, {
       kind: "goal_reached",
-      record: { campaignId: 4, raised: "1000000000", goal: "900000000", ledger: 42, txHash: "tx1" },
+      record: {
+        campaignId: 4,
+        raised: "1000000000",
+        goal: "900000000",
+        ledger: 42,
+        goalReachedAt: "2026-12-19T12:00:00Z",
+        txHash: "tx1",
+      },
     });
   });
 
@@ -82,7 +102,7 @@ describe("donations decoder", () => {
     for (const name of ["token_allowed", "token_disallowed"]) {
       assert.deepEqual(decoder.decode(ev([name, "CTOKEN"], { version: 1 })), {
         kind: name,
-        record: { token: "CTOKEN", ledger: 42, txHash: "tx1" },
+        record: { token: "CTOKEN", action: name === "token_allowed" ? "allowed" : "disallowed", ledger: 42, txHash: "tx1" },
       });
       assert.equal(decoder.decode(ev([name], { token: "CDATA", version: 1 })).record.token, "CDATA");
       const missing = decoder.decode(ev([name], { version: 1 }));

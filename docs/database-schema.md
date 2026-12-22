@@ -15,9 +15,15 @@ reference for operators and consumers.
 | `token` | `text` | Token contract/address used for donations. |
 | `goal` | `numeric(38,0)` | Goal in the token's smallest unit. |
 | `raised` | `numeric(38,0)` | Current total raised in the smallest unit. |
+| `donor_count` | `bigint` | Number of distinct donors to the campaign. |
+| `donation_count` | `bigint` | Number of indexed donation receipts. |
 | `deadline` | `bigint` | Contract deadline value. |
 | `open` | `boolean` | Whether the campaign accepts new donations. |
 | `created_ledger` | `integer` | Ledger where the campaign was created. |
+| `closed_ledger` | `integer` | Ledger where the campaign was closed, when known. |
+| `closed_at` | `timestamptz` | Close time of the ledger that closed the campaign, when known. |
+| `goal_reached_ledger` | `integer` | Ledger where the campaign first reached its goal, when known. |
+| `goal_reached_at` | `timestamptz` | Close time of the ledger where the campaign first reached its goal, when known. |
 | `updated_at` | `timestamptz` | Last database update time. |
 
 ## `donations`
@@ -38,6 +44,18 @@ reference for operators and consumers.
 `campaign_id` references `campaigns.id`. The `(campaign_id, receipt_id DESC)`
 and `donor` indexes support campaign history and donor lookups; `tx_hash` is
 indexed for transaction-level idempotency checks.
+
+## `token_events`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `token` | `text` | Token address whose allowlist status changed. |
+| `action` | `text` | `allowed` or `disallowed`. |
+| `ledger` | `integer` | Ledger containing the event. |
+| `tx_hash` | `text` | Transaction hash containing the event. |
+
+The `(ledger, tx_hash, token, action)` primary key prevents replayed events
+from creating duplicate audit rows.
 
 ## `indexer_state`
 

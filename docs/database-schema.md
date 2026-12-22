@@ -8,7 +8,7 @@ reference for operators and consumers.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| `id` | `bigint` | Campaign identifier from the contract (`u32`). |
+| `id` | `bigint` | Campaign identifier from the contract (`u32`). Unique per `contract_id`; primary key `(contract_id, id)`. |
 | `contract_id` | `text` | Contract that owns the campaign. |
 | `creator` | `text` | Stellar address that created the campaign. |
 | `beneficiary` | `text` | Address receiving campaign funds. |
@@ -31,8 +31,9 @@ reference for operators and consumers.
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `id` | `text` | Stable event identifier. |
+| `contract_id` | `text` | Donations contract that emitted the receipt. |
 | `receipt_id` | `integer` | Contract receipt identifier. |
-| `campaign_id` | `bigint` | Referenced campaign. |
+| `campaign_id` | `bigint` | Referenced campaign of the same `contract_id`. |
 | `donor` | `text` | Donor Stellar address. |
 | `amount` | `numeric(38,0)` | Donation in the token's smallest unit. |
 | `usd_value` | `numeric` (nullable) | Donation-time native-XLM USD value when a historical quote exists. |
@@ -43,9 +44,10 @@ reference for operators and consumers.
 | `ledger_closed_at` | `timestamptz` | Close time of the event ledger, when known. |
 | `created_at` | `timestamptz` | Time the row was inserted. |
 
-`campaign_id` references `campaigns.id`. The `(campaign_id, receipt_id DESC)`
-and `donor` indexes support campaign history and donor lookups; `tx_hash` is
-indexed for transaction-level idempotency checks.
+`(contract_id, campaign_id)` references `campaigns (contract_id, id)`. The
+`(contract_id, receipt_id)` unique index keeps receipts unique per contract. The
+`(campaign_id, receipt_id DESC)` and `donor` indexes support campaign history and
+donor lookups; `tx_hash` is indexed for transaction lookups and idempotency checks.
 
 ## `token_events`
 

@@ -226,7 +226,7 @@ export class DonationsIndexer {
       if (r.kind === "campaign_created") created.add(r.record.campaignId);
       else if (!created.has(r.record.campaignId)) referenced.add(r.record.campaignId);
     }
-    const missing = await this.store.missingCampaigns([...referenced]);
+    const missing = await this.store.missingCampaigns(this.options.contractId, [...referenced]);
     const seeded: ChainCampaign[] = [];
     for (const id of missing) {
       signal?.throwIfAborted();

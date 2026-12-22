@@ -9,7 +9,7 @@ import { delay, withAbort } from "../../../packages/core/src/abort.js";
 import { DonationsDecoder, type DonationDecodeResult, type IgnoreReasonCode } from "../../../packages/protocols/src/donations.js";
 import type { CampaignSource, ChainCampaign } from "./contract-reader.js";
 import { RpcError, type EventsPage, type StellarRpcClient } from "./rpc.js";
-import type { ApplyStats, DonationStore } from "./store.js";
+import type { ApplyStats, DonationStore, ReceiptRow } from "./store.js";
 import { toRawEvent } from "./xdr.js";
 
 type Logger = Record<"debug" | "info" | "warn" | "error", (message: string) => void>;
@@ -34,6 +34,10 @@ export interface IndexerOptions {
 export interface IndexerMetrics {
   eventsHandled: number;
   donationsInserted: number;
+  /** Receipt ids missing between two stored donations (each one triggers a targeted backfill). */
+  receiptGaps: number;
+  /** Donations whose raised_after is not the campaign's previous raised_after plus amount. */
+  raisedMismatches: number;
   errors: number;
   lastLedger: number;
   lastSyncAt: number | null;
@@ -57,6 +61,8 @@ export class DonationsIndexer {
   private readonly metrics: IndexerMetrics = {
     eventsHandled: 0,
     donationsInserted: 0,
+    receiptGaps: 0,
+    raisedMismatches: 0,
     errors: 0,
     lastLedger: 0,
     lastSyncAt: null,
@@ -117,8 +123,11 @@ export class DonationsIndexer {
     }, signal);
     signal?.throwIfAborted();
     await this.enrichCreated(applicable, signal);
+    const checks = await this.checkReceipts(applicable, signal);
     this.metrics.eventsHandled += page.events.length;
     this.metrics.donationsInserted += stats.donationsInserted;
+    this.metrics.receiptGaps += checks.gaps;
+    this.metrics.raisedMismatches += checks.raisedMismatches;
     this.metrics.lastLedger = lastLedger;
     this.metrics.lastSyncAt = Date.now();
     if (page.events.length > 0) {
@@ -253,6 +262,45 @@ export class DonationsIndexer {
     return { applicable, ignored, ignoredByReason };
   }
 
+  /**
+   * Checks the receipts stored for this batch: ids must have no gaps, and each
+   * raised_after must equal the campaign's previous raised_after plus amount.
+   * A gap is backfilled from the ledgers of its neighbouring receipts.
+   */
+  private async checkReceipts(
+    results: Applicable[],
+    signal?: AbortSignal,
+  ): Promise<{ gaps: number; raisedMismatches: number }> {
+    const ids = results.flatMap((r) => (r.kind === "donation" ? [Number(r.record.receiptId)] : []));
+    if (ids.length === 0) return { gaps: 0, raisedMismatches: 0 };
+    const low = Math.min(...ids);
+    const high = Math.max(...ids);
+    let rows = await this.store.receiptWindow(low, high);
+    const gaps = findReceiptGaps(rows);
+    for (const gap of gaps) {
+      signal?.throwIfAborted();
+      this.logger.warn(
+        `receipts ${gap.fromReceipt} and ${gap.toReceipt} are not consecutive; backfilling ledgers ${gap.fromLedger}-${gap.toLedger}`,
+      );
+      try {
+        await this.backfill(gap.fromLedger, gap.toLedger);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        this.logger.error(`receipt gap backfill failed: ${(err as Error).message}`);
+      }
+    }
+    if (gaps.length > 0) {
+      // Re-read after backfilling, so a mismatch caused by a missing receipt is counted only if it persists.
+      rows = await this.store.receiptWindow(low, high);
+      this.logger.warn(`${gaps.length} receipt gap(s) found, ${this.metrics.receiptGaps + gaps.length} in total`);
+    }
+    const raisedMismatches = findRaisedMismatches(rows).length;
+    if (raisedMismatches > 0) {
+      this.logger.warn(`${raisedMismatches} donation(s) disagree with the campaign's previous raised total`);
+    }
+    return { gaps: gaps.length, raisedMismatches };
+  }
+
   /** Fills title and description for campaigns created in this batch. Failures wait for the re-sync. */
   private async enrichCreated(results: Applicable[], signal?: AbortSignal): Promise<void> {
     for (const r of results) {
@@ -314,6 +362,51 @@ async function withRetry<T>(
       await delay(retryDelay(baseMs, attempt, random), signal);
     }
   }
+}
+
+/** A missing receipt range: the stored receipts on either side and their ledgers. */
+export interface ReceiptGap {
+  fromReceipt: number;
+  fromLedger: number;
+  toReceipt: number;
+  toLedger: number;
+}
+
+/** Gaps between consecutive stored receipts; `rows` must be in receipt order. */
+export function findReceiptGaps(rows: ReceiptRow[]): ReceiptGap[] {
+  const gaps: ReceiptGap[] = [];
+  for (let i = 1; i < rows.length; i += 1) {
+    const before = rows[i - 1];
+    const after = rows[i];
+    if (after.receiptId - before.receiptId > 1) {
+      gaps.push({
+        fromReceipt: before.receiptId,
+        fromLedger: before.ledger,
+        toReceipt: after.receiptId,
+        toLedger: after.ledger,
+      });
+    }
+  }
+  return gaps;
+}
+
+/**
+ * Receipt ids whose raised_after is not the previous raised_after of the same
+ * campaign plus their amount. Pairs are compared only within `rows`.
+ */
+export function findRaisedMismatches(rows: ReceiptRow[]): number[] {
+  const previous = new Map<number, ReceiptRow>();
+  const mismatches: number[] = [];
+  for (const row of rows) {
+    const before = previous.get(row.campaignId);
+    if (before && before.raisedAfter !== null && row.raisedAfter !== null) {
+      if (BigInt(before.raisedAfter) + BigInt(row.amount) !== BigInt(row.raisedAfter)) {
+        mismatches.push(row.receiptId);
+      }
+    }
+    previous.set(row.campaignId, row);
+  }
+  return mismatches;
 }
 
 export function retryDelay(pollMs: number, failures: number, random: () => number = Math.random): number {

@@ -22,6 +22,15 @@ export interface ApplyStats {
   campaignsSeeded: number;
 }
 
+/** A stored donation, as the receipt checks read it. */
+export interface ReceiptRow {
+  receiptId: number;
+  campaignId: number;
+  amount: string;
+  raisedAfter: string | null;
+  ledger: number;
+}
+
 export interface DonationLiveEvent {
   campaignId: number;
   receiptId: string;
@@ -65,6 +74,33 @@ export class DonationStore {
     ]);
     const known = new Set(rows.map((r) => Number(r.id)));
     return ids.filter((id) => !known.has(id));
+  }
+
+  /**
+   * Stored donations from the last receipt before `fromReceipt` through
+   * `toReceipt`, in receipt order: the window the gap checks need.
+   */
+  async receiptWindow(fromReceipt: number, toReceipt: number): Promise<ReceiptRow[]> {
+    const rows = await this.sql.query<{
+      receipt_id: number | string;
+      campaign_id: number | string;
+      amount: string;
+      raised_after: string | null;
+      ledger: number;
+    }>(
+      `SELECT receipt_id, campaign_id, amount, raised_after, ledger FROM donations
+       WHERE receipt_id >= (SELECT COALESCE(MAX(receipt_id), 0) FROM donations WHERE receipt_id < $1)
+         AND receipt_id <= $2
+       ORDER BY receipt_id`,
+      [fromReceipt, toReceipt],
+    );
+    return rows.map((r) => ({
+      receiptId: Number(r.receipt_id),
+      campaignId: Number(r.campaign_id),
+      amount: String(r.amount),
+      raisedAfter: r.raised_after === null ? null : String(r.raised_after),
+      ledger: Number(r.ledger),
+    }));
   }
 
   /** Ids of campaigns still open, for the periodic re-sync against the contract. */

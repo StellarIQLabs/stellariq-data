@@ -482,3 +482,85 @@ describe("DonationsIndexer", () => {
     );
   });
 });
+
+describe("poll-loop cancellation", () => {
+  const immediate = () => new Promise((resolve) => setImmediate(resolve));
+  const promptly = async (operation) => {
+    let timer;
+    try {
+      await Promise.race([operation, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("shutdown did not finish within one second")), 1000);
+      })]);
+    } finally { clearTimeout(timer); }
+  };
+  for (const fails of [false, true]) {
+    it("aborts a long " + (fails ? "retry backoff" : "poll sleep") + " immediately", async () => {
+      const controller = new AbortController();
+      let calls = 0;
+      const indexer = new DonationsIndexer({}, {}, noCampaigns, { contractId: CONTRACT, random: () => 0 });
+      indexer.syncOnce = async () => {
+        calls += 1;
+        if (fails) throw new Error("retry later");
+        return { caughtUp: true };
+      };
+      const running = indexer.run(60_000, controller.signal);
+      try {
+        await immediate();
+        assert.equal(calls, 1);
+        controller.abort();
+        await promptly(running);
+        assert.equal(calls, 1);
+        assert.equal(indexer.getMetrics().errors, fails ? 1 : 0);
+      } finally { controller.abort(); await running; }
+    });
+  }
+
+  it("returns while RPC is pending and never persists its late page", async () => {
+    const db = await createTestDb();
+    await runMigrations(db.client);
+    const controller = new AbortController();
+    let release;
+    let started;
+    const entered = new Promise((resolve) => { started = resolve; });
+    const rpc = {
+      getHealth: async () => ({ oldestLedger: 100 }),
+      getEvents: async () => {
+        started();
+        return new Promise((resolve) => { release = resolve; });
+      },
+    };
+    const store = new DonationStore(db.client);
+    const indexer = new DonationsIndexer(rpc, store, noCampaigns, { contractId: CONTRACT });
+    const running = indexer.run(60_000, controller.signal);
+    try {
+      await entered;
+      controller.abort();
+      await promptly(running);
+      release(page([campaignCreated(110, 1), donationMade(120, 1, DONOR_A, 1, 10n, 10n)], "late"));
+      await immediate();
+      assert.equal(await store.getCursor(CONTRACT), null);
+      assert.equal((await db.client.query("SELECT id FROM donations")).length, 0);
+      assert.equal(indexer.getMetrics().lastSyncAt, null);
+    } finally { controller.abort(); await running; await db.close(); }
+  });
+
+  it("keeps draining full pages before sleeping when not aborted", async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const indexer = new DonationsIndexer({}, {}, noCampaigns, { contractId: CONTRACT });
+    indexer.syncOnce = async () => ({ caughtUp: ++calls > 1 });
+    const running = indexer.run(60_000, controller.signal);
+    try {
+      await immediate();
+      assert.equal(calls, 2);
+    } finally { controller.abort(); await promptly(running); }
+  });
+
+  it("does not start a sync with an already-aborted signal", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const indexer = new DonationsIndexer({}, {}, noCampaigns, { contractId: CONTRACT });
+    indexer.syncOnce = async () => assert.fail("sync should not run");
+    await indexer.run(60_000, controller.signal);
+  });
+});

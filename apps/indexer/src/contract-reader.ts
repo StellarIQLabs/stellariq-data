@@ -20,7 +20,7 @@ export interface ChainCampaign {
 }
 
 export interface CampaignSource {
-  getCampaign(id: number): Promise<ChainCampaign | null>;
+  getCampaign(id: number, signal?: AbortSignal): Promise<ChainCampaign | null>;
 }
 
 interface RawCampaign {
@@ -49,7 +49,7 @@ export class ContractCampaignReader implements CampaignSource {
     this.contract = new Contract(contractId);
   }
 
-  async getCampaign(id: number): Promise<ChainCampaign | null> {
+  async getCampaign(id: number, signal?: AbortSignal): Promise<ChainCampaign | null> {
     if (!Number.isInteger(id) || id < 1 || id > 0xffff_ffff) {
       throw new RangeError(`campaign id must be an integer between 1 and 4294967295; received ${id}`);
     }
@@ -60,7 +60,8 @@ export class ContractCampaignReader implements CampaignSource {
     const inFlight = this.pending.get(id);
     if (inFlight) return inFlight;
 
-    const request = this.readCampaign(id);
+    signal?.throwIfAborted();
+    const request = this.readCampaign(id, signal);
     this.pending.set(id, request);
     try {
       const value = await request;
@@ -75,7 +76,7 @@ export class ContractCampaignReader implements CampaignSource {
     }
   }
 
-  private async readCampaign(id: number): Promise<ChainCampaign | null> {
+  private async readCampaign(id: number, signal?: AbortSignal): Promise<ChainCampaign | null> {
     const tx = new TransactionBuilder(new Account(this.source, "0"), {
       fee: "100",
       networkPassphrase: this.networkPassphrase,
@@ -83,7 +84,7 @@ export class ContractCampaignReader implements CampaignSource {
       .addOperation(this.contract.call("get_campaign", nativeToScVal(id, { type: "u32" })))
       .setTimeout(30)
       .build();
-    const sim = await this.rpc.simulate(tx.toXDR());
+    const sim = await this.rpc.simulate(tx.toXDR(), signal);
     if (sim.error) {
       // Error(Contract, #8) is CampaignNotFound; anything else is a real failure.
       if (/Error\(Contract, #8\)/.test(sim.error)) return null;

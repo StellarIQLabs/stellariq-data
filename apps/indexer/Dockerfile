@@ -6,6 +6,7 @@ COPY apps/indexer/package.json apps/indexer/
 COPY packages/core/package.json packages/core/
 COPY packages/models/package.json packages/models/
 COPY packages/protocols/package.json packages/protocols/
+COPY packages/prices/package.json packages/prices/
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.base.json tsconfig.build.json ./
 COPY apps apps
@@ -22,6 +23,7 @@ COPY apps/indexer/package.json apps/indexer/
 COPY packages/core/package.json packages/core/
 COPY packages/models/package.json packages/models/
 COPY packages/protocols/package.json packages/protocols/
+COPY packages/prices/package.json packages/prices/
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/database/migrations ./database/migrations

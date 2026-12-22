@@ -1,3 +1,5 @@
+import { Asset } from "@stellar/stellar-base";
+
 // Central environment configuration for the data layer.
 // Connection strings for Postgres/Redis are provisioned by stellariq-infra;
 // the data layer only reads them from the environment.
@@ -7,6 +9,8 @@ export interface DataLayerConfig {
   stellarRpcUrl: string;
   stellarRpcFallbackUrl: string | undefined;
   horizonUrl: string;
+  /** CODE:ISSUER of the USD stablecoin used to price native XLM; unset disables pricing. */
+  priceQuoteAsset: string | undefined;
   networkPassphrase: string;
   /** Donations contract the indexer follows. */
   donationsContractId: string;
@@ -30,14 +34,17 @@ function required(name: string, fallback?: string): string {
   return value;
 }
 
-function optionalInt(name: string): number | undefined {
-  const value = process.env[name];
-  if (value === undefined || value === "") return undefined;
-  const n = Number(value);
-  if (!Number.isSafeInteger(n) || n < 1) {
-    throw new Error(`${name} must be a positive integer, got "${value}"`);
+function positiveInt(name: string, fallback: number, min?: number, max?: number): number;
+function positiveInt(name: string): number | undefined;
+function positiveInt(name: string, fallback?: number, min = 1, max = Number.MAX_SAFE_INTEGER): number | undefined {
+  const raw = process.env[name] ?? (fallback === undefined ? undefined : String(fallback));
+  if (raw === undefined || (raw === "" && fallback === undefined)) return undefined;
+  const value = raw.trim();
+  const number = Number(value);
+  if (!/^[0-9]+$/.test(value) || !Number.isSafeInteger(number) || number < min || number > max) {
+    throw new Error(`${name} must be a positive integer between ${min} and ${max}, got "${raw}"`);
   }
-  return n;
+  return number;
 }
 
 function optionalDate(name: string): Date | undefined {
@@ -51,10 +58,20 @@ function optionalDate(name: string): Date | undefined {
 }
 
 export function getConfig(): DataLayerConfig {
-  const indexerStartLedger = optionalInt("INDEXER_START_LEDGER");
+  const indexerStartLedger = positiveInt("INDEXER_START_LEDGER");
   const indexerStartDate = optionalDate("INDEXER_START_DATE");
   if (indexerStartLedger !== undefined && indexerStartDate !== undefined) {
     throw new Error("Cannot set both INDEXER_START_LEDGER and INDEXER_START_DATE");
+  }
+  const priceQuoteAsset = process.env.PRICE_QUOTE_ASSET?.trim() || undefined;
+  if (priceQuoteAsset) {
+    const [code, issuer, extra] = priceQuoteAsset.split(":");
+    try {
+      if (!code || !issuer || extra !== undefined) throw new Error("Expected CODE:ISSUER");
+      new Asset(code, issuer);
+    } catch {
+      throw new Error("PRICE_QUOTE_ASSET must be a credit asset in CODE:ISSUER form");
+    }
   }
   return {
     databaseUrl: required("DATABASE_URL", "postgres://stellariq:stellariq@localhost:5432/stellariq"),
@@ -62,6 +79,7 @@ export function getConfig(): DataLayerConfig {
     stellarRpcUrl: required("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org"),
     stellarRpcFallbackUrl: process.env.STELLAR_RPC_FALLBACK_URL || undefined,
     horizonUrl: required("HORIZON_URL", "https://horizon-testnet.stellar.org"),
+    priceQuoteAsset,
     networkPassphrase: required("NETWORK_PASSPHRASE", "Test SDF Network ; September 2015"),
     donationsContractId: required(
       "DONATIONS_CONTRACT_ID",
@@ -69,9 +87,9 @@ export function getConfig(): DataLayerConfig {
     ),
     indexerStartLedger,
     indexerStartDate,
-    indexerPollMs: Number(required("INDEXER_POLL_MS", "5000")),
-    indexerPort: Number(required("INDEXER_PORT", "4101")),
-    indexerHealthMaxSyncAgeSeconds: optionalInt("INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS") ?? 120,
+    indexerPollMs: positiveInt("INDEXER_POLL_MS", 5000, 1000, 2_147_483_647),
+    indexerPort: positiveInt("INDEXER_PORT", 4101, 1, 65535),
+    indexerHealthMaxSyncAgeSeconds: positiveInt("INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS") ?? 120,
     logLevel: required("LOG_LEVEL", "info"),
   };
 }

@@ -1,3 +1,4 @@
+import { delay, withAbort } from "../../../packages/core/src/abort.js";
 // Follows the donations contract and keeps Postgres in step with it.
 //
 //   getEvents (cursor) -> XDR to native -> DonationsDecoder -> DonationStore
@@ -71,38 +72,43 @@ export class DonationsIndexer {
   }
 
   /** Reads one page of events after the saved cursor and stores it. */
-  async syncOnce(): Promise<SyncResult> {
+  async syncOnce(signal?: AbortSignal): Promise<SyncResult> {
+    signal?.throwIfAborted();
     const { contractId } = this.options;
     const saved = await this.store.getCursor(contractId);
+    signal?.throwIfAborted();
     let page: EventsPage;
     if (saved?.cursor) {
       try {
-        page = await this.rpc.getEvents({ contractId, cursor: saved.cursor, limit: this.pageSize });
+        page = await this.rpc.getEvents({ contractId, cursor: saved.cursor, limit: this.pageSize }, signal);
       } catch (err) {
         if (!(err instanceof RpcError)) throw err;
         // The cursor fell out of the RPC retention window (the indexer was
         // down too long). Restart from the oldest ledger RPC still has and
         // say so: events in between are lost to this source.
-        const { oldestLedger } = await this.rpc.getHealth();
+        const { oldestLedger } = await this.rpc.getHealth(signal);
         this.logger.warn(`cursor rejected (${err.message}); restarting at ledger ${oldestLedger}, possible gap`);
-        page = await this.rpc.getEvents({ contractId, startLedger: oldestLedger, limit: this.pageSize });
+        page = await this.rpc.getEvents({ contractId, startLedger: oldestLedger, limit: this.pageSize }, signal);
       }
     } else {
-      const { oldestLedger } = await this.rpc.getHealth();
+      const { oldestLedger } = await this.rpc.getHealth(signal);
       const startLedger = Math.max(this.options.startLedger ?? oldestLedger, oldestLedger);
       this.logger.info(`no saved cursor; starting at ledger ${startLedger}`);
-      page = await this.rpc.getEvents({ contractId, startLedger, limit: this.pageSize });
+      page = await this.rpc.getEvents({ contractId, startLedger, limit: this.pageSize }, signal);
     }
 
+    signal?.throwIfAborted();
     const full = page.events.length >= this.pageSize;
     const lastEventLedger = page.events.reduce((max, e) => Math.max(max, e.ledger), 0);
     const lastLedger = full ? lastEventLedger : Math.max(page.latestLedger, lastEventLedger);
     const { applicable, ignored, ignoredByReason } = this.decode(page);
-    const seeded = await this.seedMissingCampaigns(applicable);
+    const seeded = await this.seedMissingCampaigns(applicable, signal);
+    signal?.throwIfAborted();
     const stats = await this.store.applyBatch(contractId, applicable, seeded, {
       cursor: page.cursor || saved?.cursor || null,
       lastLedger,
-    });
+    }, signal);
+    signal?.throwIfAborted();
     this.metrics.eventsHandled += page.events.length;
     this.metrics.donationsInserted += stats.donationsInserted;
     this.metrics.lastLedger = lastLedger;
@@ -167,16 +173,25 @@ export class DonationsIndexer {
     while (!signal.aborted) {
       let wait = pollMs;
       try {
-        const result = await this.syncOnce();
+        const result = await withAbort(this.syncOnce(signal), signal);
         failures = 0;
         if (!result.caughtUp) wait = 0;
       } catch (err) {
+        if (signal.aborted) return;
         failures += 1;
         this.metrics.errors += 1;
         wait = retryDelay(pollMs, failures, this.random);
         this.logger.error(`sync failed (attempt ${failures}): ${(err as Error).message}; retrying in ${wait} ms`);
       }
-      if (wait > 0) await sleep(wait, signal);
+      if (signal.aborted) return;
+      if (wait > 0) {
+        try {
+          await delay(wait, signal);
+        } catch (error) {
+          if (signal.aborted) return;
+          throw error;
+        }
+      }
     }
   }
 
@@ -202,7 +217,7 @@ export class DonationsIndexer {
   }
 
   /** Reads campaigns referenced in this batch that have no row and no creation event in it. */
-  private async seedMissingCampaigns(results: Applicable[]): Promise<ChainCampaign[]> {
+  private async seedMissingCampaigns(results: Applicable[], signal?: AbortSignal): Promise<ChainCampaign[]> {
     const created = new Set<number>();
     const referenced = new Set<number>();
     for (const r of results) {
@@ -214,7 +229,8 @@ export class DonationsIndexer {
     const missing = await this.store.missingCampaigns([...referenced]);
     const seeded: ChainCampaign[] = [];
     for (const id of missing) {
-      const campaign = await this.campaigns.getCampaign(id);
+      signal?.throwIfAborted();
+      const campaign = await this.campaigns.getCampaign(id, signal);
       if (campaign) seeded.push(campaign);
       else this.logger.warn(`campaign ${id} is referenced by an event but not found on the contract`);
     }
@@ -227,14 +243,3 @@ export function retryDelay(pollMs: number, failures: number, random: () => numbe
   return Math.round(backoff * (1 + random() * 0.2));
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(done, ms);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    }
-    signal.addEventListener("abort", done, { once: true });
-  });
-}

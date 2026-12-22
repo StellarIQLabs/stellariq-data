@@ -64,3 +64,10 @@ donation messages for receipts already inserted. It is a repair/read-through
 operation, not a second live indexing loop.
 
 For retention details and seeded campaigns, see [indexing.md](indexing.md).
+
+## Historical USD prices
+
+To enrich existing native-XLM donation rows without replaying events or moving the cursor,
+configure `PRICE_QUOTE_ASSET` and run `node scripts/backfill-prices.mjs` after building.
+Only unpriced rows with a known ledger timestamp are considered; missing market data stays null.
+See [historical prices](historical-prices.md) for selection rules and operational details.

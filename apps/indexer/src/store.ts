@@ -1,3 +1,4 @@
+import type { XlmUsdPrice } from "../../../packages/prices/src/index.js";
 // Writes decoded donation events to Postgres. Every batch is applied in one
 // transaction together with the new cursor, so a crash never leaves rows
 // written without the cursor (or the reverse), and replaying a range is safe:
@@ -33,12 +34,18 @@ export type DonationPublisher = Pick<JobQueue, "publish">;
 
 type Applicable = Exclude<DonationDecodeResult, { kind: "ignored" }>;
 
+export interface DonationValuation {
+  nativeTokenId: string;
+  priceAt(timestamp: string, signal?: AbortSignal): Promise<XlmUsdPrice | null>;
+}
+
 export class DonationStore {
   constructor(
     private readonly sql: SqlClient,
     private readonly publisher?: DonationPublisher,
     private readonly onPublishError?: (error: unknown, event: DonationLiveEvent) => void,
     private readonly logger = createLogger("indexer"),
+    private readonly valuation?: DonationValuation,
   ) {}
 
   async getCursor(contractId: string): Promise<IndexerCursor | null> {
@@ -70,7 +77,11 @@ export class DonationStore {
     results: Applicable[],
     seeded: ChainCampaign[],
     cursor?: IndexerCursor,
+    signal?: AbortSignal,
   ): Promise<ApplyStats> {
+    signal?.throwIfAborted();
+    const quotes = new Map<string, XlmUsdPrice | null>();
+    const tokens = new Map<number, string>();
     const { stats, inserted } = await this.sql.transaction(async (tx) => {
       const stats: ApplyStats = {
         campaignsCreated: 0,
@@ -82,6 +93,7 @@ export class DonationStore {
       const inserted: DonationLiveEvent[] = [];
 
       for (const c of seeded) {
+        signal?.throwIfAborted();
         // created_ledger 0 marks a row filled from contract state because
         // its creation event was outside the RPC retention window.
         const rows = await tx.query(
@@ -94,6 +106,7 @@ export class DonationStore {
       }
 
       for (const r of results) {
+        signal?.throwIfAborted();
         switch (r.kind) {
           case "campaign_created": {
             const c = r.record;
@@ -113,11 +126,26 @@ export class DonationStore {
               this.logger.warn(`skipping donation receipt ${d.receiptId} with non-positive amount ${d.amount}`);
               break;
             }
+            let price: XlmUsdPrice | null = null;
+            if (this.valuation && d.ledgerClosedAt) {
+              if (!tokens.has(d.campaignId)) {
+                const campaigns = await tx.query<{ token: string }>("SELECT token FROM campaigns WHERE id = $1", [d.campaignId]);
+                if (campaigns[0]) tokens.set(d.campaignId, campaigns[0].token);
+              }
+              if (tokens.get(d.campaignId) === this.valuation.nativeTokenId) {
+                if (!quotes.has(d.ledgerClosedAt)) {
+                  quotes.set(d.ledgerClosedAt, await this.valuation.priceAt(d.ledgerClosedAt, signal));
+                }
+                price = quotes.get(d.ledgerClosedAt) ?? null;
+              }
+            }
+            signal?.throwIfAborted();
             const rows = await tx.query(
-              `INSERT INTO donations (id, receipt_id, campaign_id, donor, amount, ledger, tx_hash, raised_after, ledger_closed_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+              `INSERT INTO donations (id, receipt_id, campaign_id, donor, amount, ledger, tx_hash, raised_after, ledger_closed_at, usd_value, price_source)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $5::numeric * $10::numeric * 0.0000001, $11)
                ON CONFLICT (id) DO NOTHING RETURNING id`,
-              [d.id, d.receiptId, d.campaignId, d.donor, d.amount, d.ledger, d.txHash, d.raisedAfter, d.ledgerClosedAt],
+              [d.id, d.receiptId, d.campaignId, d.donor, d.amount, d.ledger, d.txHash, d.raisedAfter, d.ledgerClosedAt,
+                price?.usdPerXlm ?? null, price?.source ?? null],
             );
             if (rows.length > 0) {
               stats.donationsInserted += 1;
@@ -150,6 +178,7 @@ export class DonationStore {
         }
       }
 
+      signal?.throwIfAborted();
       if (cursor) {
         await tx.query(
           `INSERT INTO indexer_state (contract_id, cursor, last_ledger, updated_at)
@@ -159,11 +188,13 @@ export class DonationStore {
           [contractId, cursor.cursor, cursor.lastLedger],
         );
       }
+      signal?.throwIfAborted();
       return { stats, inserted };
     });
 
     if (this.publisher && inserted.length > 0) {
       for (const event of inserted) {
+        signal?.throwIfAborted();
         try {
           await this.publisher.publish(CHANNELS.donationsLive, event);
         } catch (err) {

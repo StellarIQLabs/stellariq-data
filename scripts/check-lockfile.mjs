@@ -13,7 +13,17 @@ export function checkLockfile(lock, allowlist = INSTALL_SCRIPT_ALLOWLIST) {
   const problems = [];
   for (const [name, entry] of Object.entries(lock.packages ?? {})) {
     if (name === "" || entry.link) continue;
-    if (typeof entry.resolved !== "string" || !entry.resolved.startsWith(REGISTRY_PREFIX)) {
+    const declaredWorkspace = (lock.packages?.[""]?.workspaces ?? []).some((pattern) => {
+      if (typeof pattern !== "string") return false;
+      if (!pattern.endsWith("/*")) return pattern === name;
+      const prefix = pattern.slice(0, -1);
+      return name.startsWith(prefix) && !name.slice(prefix.length).includes("/");
+    });
+    // npm records local workspace metadata without a registry URL; linked
+    // node_modules entries were handled above. Install-script checks still apply.
+    const localWorkspace = declaredWorkspace && !name.split("/").includes("node_modules")
+      && entry.resolved === undefined;
+    if (!localWorkspace && (typeof entry.resolved !== "string" || !entry.resolved.startsWith(REGISTRY_PREFIX))) {
       problems.push(`${name}: resolved URL is not on registry.npmjs.org (${entry.resolved ?? "missing"})`);
     }
     if (entry.hasInstallScript && !allowlist.has(name)) {

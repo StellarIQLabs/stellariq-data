@@ -1,3 +1,5 @@
+import { Asset } from "@stellar/stellar-base";
+import { xlmUsdPriceAt } from "../dist/packages/prices/src/index.js";
 // Re-reads a ledger range from Stellar RPC and stores any donation events
 // that are missing. Safe to run while the indexer is running: rows are keyed
 // by receipt id and the indexer's saved cursor is not touched.
@@ -39,7 +41,12 @@ try {
   await runMigrations(sql);
   const indexer = new DonationsIndexer(
     rpc,
-    new DonationStore(sql),
+    new DonationStore(sql, undefined, undefined, logger, config.priceQuoteAsset ? {
+      nativeTokenId: Asset.native().contractId(config.networkPassphrase),
+      priceAt: (timestamp, signal) => xlmUsdPriceAt(timestamp, {
+        horizonUrl: config.horizonUrl, quoteAsset: config.priceQuoteAsset, signal,
+      }),
+    } : undefined),
     new ContractCampaignReader(rpc, config.donationsContractId, config.networkPassphrase),
     { contractId: config.donationsContractId },
     logger,

@@ -8,6 +8,7 @@ const VARS = [
   "STELLAR_RPC_URL",
   "STELLAR_RPC_FALLBACK_URL",
   "HORIZON_URL",
+  "PRICE_QUOTE_ASSET",
   "NETWORK_PASSPHRASE",
   "DONATIONS_CONTRACT_ID",
   "INDEXER_START_LEDGER",
@@ -38,6 +39,7 @@ describe("getConfig", () => {
       stellarRpcUrl: "https://soroban-testnet.stellar.org",
       stellarRpcFallbackUrl: undefined,
       horizonUrl: "https://horizon-testnet.stellar.org",
+      priceQuoteAsset: undefined,
       networkPassphrase: "Test SDF Network ; September 2015",
       donationsContractId: "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX",
       indexerStartLedger: undefined,
@@ -81,4 +83,40 @@ describe("getConfig", () => {
     process.env.STELLAR_RPC_FALLBACK_URL = "https://rpc-fallback.test";
     assert.equal(getConfig().stellarRpcFallbackUrl, "https://rpc-fallback.test");
   });
+  for (const name of ["INDEXER_POLL_MS", "INDEXER_PORT", "INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS", "INDEXER_START_LEDGER"]) {
+    it("rejects invalid positive integer values for " + name, () => {
+      for (const value of ["abc", "NaN", "Infinity", "0", "-1", "1.5", " ", "9007199254740992"]) {
+        process.env[name] = value;
+        assert.throws(() => getConfig(), new RegExp(name), value);
+      }
+    });
+  }
+
+  it("enforces safe timer and port bounds", () => {
+    for (const value of ["1", "999", "2147483648", ""]) {
+      process.env.INDEXER_POLL_MS = value;
+      assert.throws(() => getConfig(), /INDEXER_POLL_MS/);
+    }
+    process.env.INDEXER_POLL_MS = "1000";
+    assert.equal(getConfig().indexerPollMs, 1000);
+    process.env.INDEXER_PORT = "65535";
+    assert.equal(getConfig().indexerPort, 65535);
+    process.env.INDEXER_PORT = "65536";
+    assert.throws(() => getConfig(), /INDEXER_PORT/);
+  });
+
+  it("retains defaults for explicitly empty optional settings", () => {
+    process.env.INDEXER_START_LEDGER = "";
+    process.env.INDEXER_HEALTH_MAX_SYNC_AGE_SECONDS = "";
+    assert.equal(getConfig().indexerStartLedger, undefined);
+    assert.equal(getConfig().indexerHealthMaxSyncAgeSeconds, 120);
+  });
+
+  it("validates the optional price quote asset", () => {
+    process.env.PRICE_QUOTE_ASSET = "USDC:not-an-issuer";
+    assert.throws(() => getConfig(), /PRICE_QUOTE_ASSET/);
+    process.env.PRICE_QUOTE_ASSET = "";
+    assert.equal(getConfig().priceQuoteAsset, undefined);
+  });
+
 });

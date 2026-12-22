@@ -37,4 +37,26 @@ describe("CHANNELS", () => {
     assert.deepEqual(await queue.pop("jobs", 0), { n: 3 });
     assert.equal(await queue.pop("jobs", 0), null);
   });
+  it("closes an unused or used memory queue repeatedly as a no-op", async () => {
+    const unused = createQueue(undefined);
+    await unused.close();
+    await unused.close();
+    const queue = createQueue(undefined);
+    await queue.push("jobs", { id: 1 });
+    const received = [];
+    const unsubscribe = await queue.subscribe(CHANNELS.donationsLive, (event) => received.push(event));
+    await queue.close();
+    await queue.close();
+    assert.deepEqual(await queue.pop("jobs", 0), { id: 1 });
+    await queue.publish(CHANNELS.donationsLive, "after close");
+    assert.deepEqual(received, ["after close"]);
+    unsubscribe();
+  });
+
+  it("closes unused lazy Redis clients without opening a connection", async () => {
+    const queue = createQueue("redis://127.0.0.1:1");
+    await queue.close();
+    await queue.close();
+  });
+
 });

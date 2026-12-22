@@ -1,3 +1,4 @@
+import { delay, withAbort } from "../../../packages/core/src/abort.js";
 // Minimal Stellar RPC client (JSON-RPC over fetch) used by the indexer.
 
 export interface RpcClientOptions {
@@ -91,51 +92,69 @@ export class StellarRpcClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  private async rpcCall<T>(method: string, params: Record<string, unknown>): Promise<T> {
+  private async rpcCall<T>(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     try {
-      return await this.requestWithRetries<T>(this.rpcUrl, method, params);
+      return await this.requestWithRetries<T>(this.rpcUrl, method, params, signal);
     } catch (primaryError) {
+      signal?.throwIfAborted();
       if (!this.rpcFallbackUrl) throw primaryError;
-      return this.requestWithRetries<T>(this.rpcFallbackUrl, method, params);
+      return this.requestWithRetries<T>(this.rpcFallbackUrl, method, params, signal);
     }
   }
 
-  private async requestWithRetries<T>(url: string, method: string, params: Record<string, unknown>): Promise<T> {
+  private async requestWithRetries<T>(
+    url: string,
+    method: string,
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<T> {
     for (let attempt = 1; ; attempt += 1) {
-      let response: Response;
+      signal?.throwIfAborted();
+      const controller = new AbortController();
+      const onAbort = (): void => controller.abort(signal?.reason);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) onAbort();
+      const timer = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
+      let retryAfter: string | null = null;
       try {
-        response = await this.fetchImpl(url, {
+        const response = await withAbort(this.fetchImpl(url, {
           method: "POST",
           headers: {
             "content-type": "application/json",
             "user-agent": "stellariq-indexer/0.1.0",
           },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-          signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
-        });
+          signal: controller.signal,
+        }), controller.signal);
+        if (!response.ok) {
+          if (attempt >= 3 || (response.status !== 429 && response.status < 500)) {
+            throw new RpcError(method, `HTTP ${response.status}`);
+          }
+          retryAfter = response.headers.get("retry-after");
+        } else {
+          const body = (await withAbort(response.json(), controller.signal)) as {
+            result?: T; error?: { code?: number; message: string };
+          };
+          if (body.error) throw new RpcError(method, body.error.message, body.error.code);
+          return body.result as T;
+        }
       } catch (error) {
+        signal?.throwIfAborted();
         const name = error instanceof Error ? error.name : "";
-        if (name === "TimeoutError" || name === "AbortError") {
+        if (controller.signal.aborted || name === "AbortError" || name === "TimeoutError") {
           throw new RpcError(method, `timed out after ${RPC_TIMEOUT_MS} ms`);
         }
         throw error;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
       }
-      if (!response.ok) {
-        const error = new RpcError(method, `HTTP ${response.status}`);
-        if (attempt < 3 && (response.status === 429 || response.status >= 500)) {
-          await waitForRetry(response.headers.get("retry-after"), attempt);
-          continue;
-        }
-        throw error;
-      }
-      const body = (await response.json()) as { result?: T; error?: { code?: number; message: string } };
-      if (body.error) throw new RpcError(method, body.error.message, body.error.code);
-      return body.result as T;
+      await waitForRetry(retryAfter, attempt, signal);
     }
   }
 
-  async getHealth(): Promise<RpcHealth> {
-    return this.rpcCall<RpcHealth>("getHealth", {});
+  async getHealth(signal?: AbortSignal): Promise<RpcHealth> {
+    return this.rpcCall<RpcHealth>("getHealth", {}, signal);
   }
 
   async getLatestLedger(): Promise<LedgerInfo> {
@@ -154,7 +173,7 @@ export class StellarRpcClient {
    * Contract events for one contract only. Start from a ledger the first
    * time, then pass the returned cursor to continue without gaps.
    */
-  async getEvents(query: EventsQuery): Promise<EventsPage> {
+  async getEvents(query: EventsQuery, signal?: AbortSignal): Promise<EventsPage> {
     const pagination: Record<string, unknown> = { limit: query.limit ?? 100 };
     const params: Record<string, unknown> = {
       filters: [{ type: "contract", contractIds: [query.contractId] }],
@@ -166,7 +185,7 @@ export class StellarRpcClient {
       params.startLedger = query.startLedger;
       if (query.endLedger !== undefined) params.endLedger = query.endLedger;
     }
-    const result = await this.rpcCall<Partial<EventsPage>>("getEvents", params);
+    const result = await this.rpcCall<Partial<EventsPage>>("getEvents", params, signal);
     return {
       events: result.events ?? [],
       cursor: result.cursor ?? "",
@@ -176,10 +195,11 @@ export class StellarRpcClient {
   }
 
   /** Simulates a base64 transaction envelope; returns the base64 return value or the error. */
-  async simulate(txXdr: string): Promise<{ retval?: string; error?: string }> {
+  async simulate(txXdr: string, signal?: AbortSignal): Promise<{ retval?: string; error?: string }> {
     const result = await this.rpcCall<{ error?: string; results?: { xdr: string }[] }>(
       "simulateTransaction",
       { transaction: txXdr },
+      signal,
     );
     if (result.error) return { error: result.error };
     const retval = result.results?.[0]?.xdr;
@@ -257,7 +277,7 @@ export class StellarRpcClient {
 
 const AVG_LEDGER_CLOSE_MS = 5_000;
 
-async function waitForRetry(retryAfter: string | null, attempt: number): Promise<void> {
+async function waitForRetry(retryAfter: string | null, attempt: number, signal?: AbortSignal): Promise<void> {
   let delayMs = attempt * 250;
   if (retryAfter !== null) {
     const seconds = Number(retryAfter);
@@ -265,7 +285,7 @@ async function waitForRetry(retryAfter: string | null, attempt: number): Promise
     if (Number.isFinite(seconds)) delayMs = Math.max(0, seconds * 1000);
     else if (!Number.isNaN(parsedDate)) delayMs = Math.max(0, parsedDate - Date.now());
   }
-  await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+  await delay(delayMs, signal);
 }
 
 function parseCloseTimeMs(value: string): number {

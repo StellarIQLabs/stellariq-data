@@ -11,6 +11,9 @@ import {
 
 const CONTRACT = "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX";
 const ev = (topics, data, contractId = CONTRACT) => ({ contractId, topics, data, ledger: 42, txHash: "tx1" });
+const CLOSED_AT = "2026-12-19T12:00:00Z";
+/** Donations carry the ledger close time; the RPC always supplies it. */
+const donation = (topics, data) => ({ ...ev(topics, data), ledgerClosedAt: CLOSED_AT });
 
 describe("donations decoder", () => {
   const decoder = new DonationsDecoder(CONTRACT);
@@ -24,14 +27,26 @@ describe("donations decoder", () => {
     assert.equal(res.record.campaignId, 1);
   });
 
-  it("decodes donation_made with donor topic", () => {
-    const res = decoder.decode(ev(["donation_made", 1, "GDONOR"], {
+  it("decodes donation_made with donor topic and the ledger close time", () => {
+    const res = decoder.decode(donation(["donation_made", 1, "GDONOR"], {
       receipt_id: 7n, amount: 1500000000n, raised: 1500000000n, version: 1,
     }));
     assert.equal(res.kind, "donation");
     assert.equal(res.record.donor, "GDONOR");
     assert.equal(res.record.id, `${CONTRACT}:7`);
     assert.equal(res.record.amount, "1500000000");
+    assert.equal(res.record.raisedAfter, "1500000000");
+    assert.equal(res.record.occurredAt, CLOSED_AT);
+    assert.equal("ledgerClosedAt" in res.record, false);
+  });
+
+  it("treats donation_made without a ledger close time as malformed", () => {
+    const res = decoder.decode(ev(["donation_made", 1, "GDONOR"], {
+      receipt_id: 7n, amount: 1n, raised: 1n, version: 1,
+    }));
+    assert.equal(res.kind, "ignored");
+    assert.equal(res.reasonCode, "malformed");
+    assert.match(res.reason, /missing ledger close time/);
   });
 
   it("decodes campaign_closed", () => {
@@ -51,16 +66,16 @@ describe("donations decoder", () => {
 
   it("decodes the optional donor memo", () => {
     const data = { receipt_id: 7n, amount: 1n, raised: 1n, version: 1 };
-    const withMemo = decoder.decode(ev(["donation_made", 1, "GDONOR"], { ...data, memo: "for the school roof" }));
+    const withMemo = decoder.decode(donation(["donation_made", 1, "GDONOR"], { ...data, memo: "for the school roof" }));
     assert.equal(withMemo.kind, "donation");
     assert.equal(withMemo.record.memo, "for the school roof");
-    const without = decoder.decode(ev(["donation_made", 1, "GDONOR"], data));
+    const without = decoder.decode(donation(["donation_made", 1, "GDONOR"], data));
     assert.equal(without.kind, "donation");
     assert.equal("memo" in without.record, false);
-    const nullMemo = decoder.decode(ev(["donation_made", 1, "GDONOR"], { ...data, memo: null }));
+    const nullMemo = decoder.decode(donation(["donation_made", 1, "GDONOR"], { ...data, memo: null }));
     assert.equal(nullMemo.kind, "donation");
     assert.equal(nullMemo.record.memo, undefined);
-    const badMemo = decoder.decode(ev(["donation_made", 1, "GDONOR"], { ...data, memo: 5 }));
+    const badMemo = decoder.decode(donation(["donation_made", 1, "GDONOR"], { ...data, memo: 5 }));
     assert.equal(badMemo.kind, "ignored");
     assert.match(badMemo.reason, /field "memo" is not a string/);
   });
@@ -132,7 +147,7 @@ describe("donations decoder", () => {
     });
     assert.equal(decodeCampaignCreated([42], raw.data, raw).campaignId, 42);
 
-    const donRaw = ev(["donation_made", 42, "GDONOR"], {
+    const donRaw = donation(["donation_made", 42, "GDONOR"], {
       receipt_id: 9n, amount: 100n, raised: 100n, version: 1
     });
     assert.equal(decodeDonationMade(CONTRACT, [42, "GDONOR"], donRaw.data, donRaw).id, `${CONTRACT}:9`);

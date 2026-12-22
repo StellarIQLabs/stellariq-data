@@ -33,7 +33,7 @@ describe("testnet getEvents fixtures (#71)", () => {
     assert.equal(decoded.record.receiptId, "1");
     assert.equal(decoded.record.amount, "2500000000");
     assert.equal(decoded.record.raisedAfter, "2500000000");
-    assert.equal(decoded.record.ledgerClosedAt, "2026-12-19T12:08:20Z");
+    assert.equal(decoded.record.occurredAt, "2026-12-19T12:08:20Z");
   });
 
   it("decodes campaign_closed end to end with toRawEvent and DonationsDecoder", () => {

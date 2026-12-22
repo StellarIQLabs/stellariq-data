@@ -73,11 +73,12 @@ describe("native XLM donation valuations", () => {
     const store = pricedStore(async () => { requests += 1; return quoteFetch(new URL(config.horizonUrl)); });
     const missingTime = donationMade(121, 1, DONOR_A, 2, 10n, 20n);
     missingTime.ledgerClosedAt = null;
-    await new DonationsIndexer(rpcFor([donationMade(120, 2, DONOR_A, 1, 10n, 10n), missingTime]),
+    const result = await new DonationsIndexer(rpcFor([donationMade(120, 2, DONOR_A, 1, 10n, 10n), missingTime]),
       store, { getCampaign: async (id) => campaign(id, id === 2 ? CONTRACT : nativeTokenId) },
       { contractId: CONTRACT }).syncOnce();
     assert.equal(requests, 0);
-    assert.deepEqual((await rows()).map((row) => row.usd_value), [null, null]);
+    assert.equal(result.ignoredByReason.malformed, 1, "a donation without a close time is not stored");
+    assert.deepEqual((await rows()).map((row) => row.usd_value), [null]);
   });
 
   it("backfills old native-XLM rows, advances past missing prices and is idempotent", async () => {

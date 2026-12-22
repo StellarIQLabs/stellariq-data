@@ -31,7 +31,8 @@ export interface DonationRecord {
   /** Donor memo, present only on events emitted after the contract added it. */
   memo?: string;
   ledger: number;
-  ledgerClosedAt: string | null;
+  /** Ledger close time: when the donation happened on chain. */
+  occurredAt: string;
   txHash: string;
 }
 
@@ -131,6 +132,14 @@ function optionalString(data: DataMap, key: string): string | undefined {
   return value;
 }
 
+/** The ledger close time every stored donation needs; a donation without one is malformed. */
+function ledgerCloseTime(event: RawEvent): string {
+  if (!event.ledgerClosedAt) {
+    throw new Error("missing ledger close time");
+  }
+  return event.ledgerClosedAt;
+}
+
 /** A `#[topic]` field; missing or empty topics make the event malformed. */
 function topic(topics: unknown[], index: number, key: string): unknown {
   const value = topics[index];
@@ -181,7 +190,7 @@ export function decodeDonationMade(
     raisedAfter,
     ...(memo === undefined ? {} : { memo }),
     ledger: event.ledger,
-    ledgerClosedAt: event.ledgerClosedAt ?? null,
+    occurredAt: ledgerCloseTime(event),
     txHash: event.txHash
   };
 }

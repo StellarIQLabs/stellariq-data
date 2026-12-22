@@ -234,7 +234,7 @@ describe("DonationsIndexer", () => {
         amount: String(amount),
         raisedAfter: "50",
         ledger: 120,
-        ledgerClosedAt: null,
+        occurredAt: "2026-12-19T12:00:00Z",
         txHash: `tx-${receiptId}`,
       },
     });

@@ -29,7 +29,7 @@ describe("toRawEvent", () => {
     const ev = donationMade(130, 1, DONOR_A, 1, 1n, 1n);
     const decoded = new DonationsDecoder(CONTRACT).decode(toRawEvent(ev));
     assert.equal(decoded.kind, "donation");
-    assert.equal(decoded.record.ledgerClosedAt, ev.ledgerClosedAt);
+    assert.equal(decoded.record.occurredAt, ev.ledgerClosedAt);
   });
 });
 

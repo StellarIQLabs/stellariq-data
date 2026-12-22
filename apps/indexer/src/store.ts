@@ -127,24 +127,24 @@ export class DonationStore {
               break;
             }
             let price: XlmUsdPrice | null = null;
-            if (this.valuation && d.ledgerClosedAt) {
+            if (this.valuation) {
               if (!tokens.has(d.campaignId)) {
                 const campaigns = await tx.query<{ token: string }>("SELECT token FROM campaigns WHERE id = $1", [d.campaignId]);
                 if (campaigns[0]) tokens.set(d.campaignId, campaigns[0].token);
               }
               if (tokens.get(d.campaignId) === this.valuation.nativeTokenId) {
-                if (!quotes.has(d.ledgerClosedAt)) {
-                  quotes.set(d.ledgerClosedAt, await this.valuation.priceAt(d.ledgerClosedAt, signal));
+                if (!quotes.has(d.occurredAt)) {
+                  quotes.set(d.occurredAt, await this.valuation.priceAt(d.occurredAt, signal));
                 }
-                price = quotes.get(d.ledgerClosedAt) ?? null;
+                price = quotes.get(d.occurredAt) ?? null;
               }
             }
             signal?.throwIfAborted();
             const rows = await tx.query(
-              `INSERT INTO donations (id, receipt_id, campaign_id, donor, amount, ledger, tx_hash, raised_after, ledger_closed_at, usd_value, price_source)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $5::numeric * $10::numeric * 0.0000001, $11)
+              `INSERT INTO donations (id, receipt_id, campaign_id, donor, amount, ledger, tx_hash, raised_after, ledger_closed_at, occurred_at, usd_value, price_source)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $5::numeric * $10::numeric * 0.0000001, $11)
                ON CONFLICT (id) DO NOTHING RETURNING id`,
-              [d.id, d.receiptId, d.campaignId, d.donor, d.amount, d.ledger, d.txHash, d.raisedAfter, d.ledgerClosedAt,
+              [d.id, d.receiptId, d.campaignId, d.donor, d.amount, d.ledger, d.txHash, d.raisedAfter, d.occurredAt,
                 price?.usdPerXlm ?? null, price?.source ?? null],
             );
             if (rows.length > 0) {

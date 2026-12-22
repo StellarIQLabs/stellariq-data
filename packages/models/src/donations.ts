@@ -47,6 +47,7 @@ export const donations = pgTable("donations", {
   priceSource: text("price_source"),
   raisedAfter: numeric("raised_after", { precision: 38, scale: 0 }),
   ledgerClosedAt: timestamp("ledger_closed_at", { withTimezone: true }),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

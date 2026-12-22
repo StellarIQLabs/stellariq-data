@@ -19,7 +19,10 @@ reference for operators and consumers.
 | `donation_count` | `bigint` | Number of indexed donation receipts. |
 | `deadline` | `bigint` | Contract deadline value. |
 | `open` | `boolean` | Whether the campaign accepts new donations. |
+| `title` | `text` (nullable) | Campaign title read from the contract. |
+| `description` | `text` (nullable) | Campaign description read from the contract. |
 | `created_ledger` | `integer` | Ledger where the campaign was created. |
+| `created_at` | `timestamptz` (nullable) | Close time of the ledger that created the campaign, when known. |
 | `closed_ledger` | `integer` | Ledger where the campaign was closed, when known. |
 | `closed_at` | `timestamptz` | Close time of the ledger that closed the campaign, when known. |
 | `goal_reached_ledger` | `integer` | Ledger where the campaign first reached its goal, when known. |
@@ -40,8 +43,9 @@ reference for operators and consumers.
 | `ledger` | `integer` | Ledger containing the donation event. |
 | `tx_hash` | `text` | Transaction hash containing the event. |
 | `raised_after` | `numeric(38,0)` | Campaign total immediately after this donation. |
-| `ledger_closed_at` | `timestamptz` | Close time of the event ledger, when known. |
-| `created_at` | `timestamptz` | Time the row was inserted. |
+| `occurred_at` | `timestamptz` | When the donation happened: close time of the event ledger. Use this for time-series charts. |
+| `ledger_closed_at` | `timestamptz` (nullable) | Close time of the event ledger, when known. Same value as `occurred_at` for rows indexed after migration 0009. |
+| `created_at` | `timestamptz` | Time the row was inserted. Not the time of the donation. |
 
 `campaign_id` references `campaigns.id`. The `(campaign_id, receipt_id DESC)`
 and `donor` indexes support campaign history and donor lookups; `tx_hash` is

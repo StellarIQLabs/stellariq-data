@@ -295,11 +295,18 @@ export interface CampaignTotals {
   donors: number;
 }
 
-/** Folds decoded donations into per-campaign totals (unique donors per campaign). */
+/**
+ * Folds decoded donations into per-campaign totals (unique donors per campaign).
+ * Amounts are i128 strings and are summed as BigInt. Negative amounts throw:
+ * the decoder already rejects them, so one here means the input is corrupt.
+ */
 export function aggregateDonations(records: DonationRecord[]): Map<number, CampaignTotals> {
   const totals = new Map<number, CampaignTotals>();
   const seen = new Map<number, Set<string>>();
   for (const r of records) {
+    if (BigInt(r.amount) < 0n) {
+      throw new Error(`negative donation amount for receipt ${r.receiptId}: ${r.amount}`);
+    }
     const t = totals.get(r.campaignId) ?? { campaignId: r.campaignId, raised: 0n, donations: 0, donors: 0 };
     const donors = seen.get(r.campaignId) ?? new Set<string>();
     t.raised += BigInt(r.amount);

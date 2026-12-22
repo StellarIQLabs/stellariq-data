@@ -226,3 +226,52 @@ describe("donations decoder", () => {
     assert.equal(totals.get(2).donors, 1);
   });
 });
+
+describe("aggregateDonations edge cases", () => {
+  const mk = (campaignId, donor, amount, receiptId) => ({
+    id: `${CONTRACT}:${receiptId}`, receiptId: String(receiptId), campaignId, donor, amount, raisedAfter: amount,
+    ledger: 1, txHash: "t",
+  });
+
+  it("returns no totals for empty input", () => {
+    assert.equal(aggregateDonations([]).size, 0);
+  });
+
+  it("sums an i128 max donation without losing precision", () => {
+    const i128Max = "170141183460469231731687303715884105727";
+    const totals = aggregateDonations([mk(1, "A", i128Max, 1)]);
+    assert.equal(totals.get(1).raised, BigInt(i128Max));
+    assert.equal(totals.get(1).donations, 1);
+    assert.equal(totals.get(1).donors, 1);
+    const two = aggregateDonations([mk(1, "A", i128Max, 1), mk(1, "B", "9007199254740993", 2)]);
+    assert.equal(two.get(1).raised, BigInt(i128Max) + 9007199254740993n);
+  });
+
+  it("counts unique donors per campaign across many campaigns", () => {
+    const records = [];
+    let receipt = 1;
+    for (let campaign = 1; campaign <= 500; campaign += 1) {
+      for (const donor of ["A", "B", "C"]) {
+        records.push(mk(campaign, donor, "10", receipt));
+        records.push(mk(campaign, donor, "10", receipt + 1));
+        receipt += 2;
+      }
+    }
+    const totals = aggregateDonations(records);
+    assert.equal(totals.size, 500);
+    for (const t of totals.values()) {
+      assert.equal(t.donors, 3);
+      assert.equal(t.donations, 6);
+      assert.equal(t.raised, 60n);
+    }
+  });
+
+  it("throws on a negative amount instead of subtracting it", () => {
+    assert.throws(() => aggregateDonations([mk(1, "A", "10", 1), mk(1, "A", "-5", 2)]), /negative donation amount for receipt 2: -5/);
+  });
+
+  it("accepts a zero amount", () => {
+    assert.equal(aggregateDonations([mk(1, "A", "0", 1)]).get(1).raised, 0n);
+  });
+});
+

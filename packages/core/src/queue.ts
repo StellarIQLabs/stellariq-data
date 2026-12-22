@@ -3,6 +3,7 @@
 import { Redis } from "ioredis";
 
 export interface JobQueue {
+  close(): Promise<void>;
   push(queue: string, payload: unknown): Promise<void>;
   pop(queue: string, timeoutSeconds: number): Promise<unknown>;
   publish(channel: string, payload: unknown): Promise<void>;
@@ -10,6 +11,10 @@ export interface JobQueue {
 }
 
 class MemoryQueue implements JobQueue {
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
+
   private queues = new Map<string, unknown[]>();
   private subs = new Map<string, Array<(payload: unknown) => void>>();
 
@@ -43,6 +48,7 @@ class MemoryQueue implements JobQueue {
 }
 
 class RedisQueue implements JobQueue {
+  private closing: Promise<void> | undefined;
   private client: Redis;
   private subscriber: Redis;
 
@@ -50,6 +56,28 @@ class RedisQueue implements JobQueue {
     const options = { lazyConnect: true, maxRetriesPerRequest: 2 };
     this.client = new Redis(url, options);
     this.subscriber = new Redis(url, options);
+  }
+
+  close(): Promise<void> {
+    this.closing ??= Promise.all([this.closeClient(this.client), this.closeClient(this.subscriber)]).then(() => {});
+    return this.closing;
+  }
+
+  private async closeClient(client: Redis): Promise<void> {
+    if (client.status === "end") return;
+    // Do not connect an unused lazy client or wait for a reconnect just to quit.
+    if (client.status !== "ready") {
+      client.disconnect();
+      return;
+    }
+    const timer = setTimeout(() => client.disconnect(), 1000);
+    try {
+      await client.quit();
+    } catch {
+      client.disconnect();
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async push(queue: string, payload: unknown): Promise<void> {

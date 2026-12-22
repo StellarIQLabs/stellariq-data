@@ -296,3 +296,22 @@ describe("StellarRpcClient errors", () => {
   });
 
 });
+
+describe("RPC caller cancellation", () => {
+  it("aborts pending fetch without contacting the fallback", async () => {
+    const controller = new AbortController();
+    const requests = [];
+    const rpc = new StellarRpcClient({
+      rpcUrl: "https://primary.test", rpcFallbackUrl: "https://fallback.test", horizonUrl: "https://horizon.test",
+      fetchImpl: async (url, init) => {
+        requests.push({ url, signal: init.signal });
+        return new Promise(() => {});
+      },
+    });
+    const pending = rpc.getHealth(controller.signal);
+    controller.abort();
+    await assert.rejects(pending, /abort/i);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].signal.aborted, true);
+  });
+});

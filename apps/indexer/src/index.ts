@@ -1,8 +1,10 @@
+import { Asset } from "@stellar/stellar-base";
+import { xlmUsdPriceAt } from "../../../packages/prices/src/index.js";
 // @stellariq/indexer entrypoint: applies migrations, then follows the
 // donations contract until SIGINT or SIGTERM.
 import { getConfig } from "../../../packages/core/src/config.js";
 import { createLogger } from "../../../packages/core/src/logger.js";
-import { createQueue } from "../../../packages/core/src/queue.js";
+import { createQueue, type JobQueue } from "../../../packages/core/src/queue.js";
 import { createDb, closeDb } from "../../../database/client.js";
 import { runMigrations } from "../../../database/migrate.js";
 import { fromPostgresJs } from "../../../database/sql.js";
@@ -18,6 +20,7 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
   const config = getConfig();
   const logger = createLogger(SERVICE_NAME, config.logLevel);
   const handle = createDb(config.databaseUrl);
+  let queue: JobQueue | undefined;
   try {
     const sql = fromPostgresJs(handle.client);
     const applied = await runMigrations(sql);
@@ -28,10 +31,17 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
       rpcFallbackUrl: config.stellarRpcFallbackUrl,
       horizonUrl: config.horizonUrl,
     });
-    const queue = createQueue(config.redisUrl);
+    queue = createQueue(config.redisUrl);
     const store = new DonationStore(sql, queue, (err, event) => {
       logger.warn(`failed to publish live donation receipt ${event.receiptId}: ${(err as Error).message}`);
-    }, logger);
+    }, logger, config.priceQuoteAsset ? {
+      nativeTokenId: Asset.native().contractId(config.networkPassphrase),
+      priceAt: (timestamp, requestSignal) => xlmUsdPriceAt(timestamp, {
+        horizonUrl: config.horizonUrl,
+        quoteAsset: config.priceQuoteAsset,
+        signal: requestSignal,
+      }),
+    } : undefined);
     let startLedger = config.indexerStartLedger;
     if (startLedger === undefined && config.indexerStartDate !== undefined) {
       const saved = await store.getCursor(config.donationsContractId);
@@ -68,7 +78,11 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
       await new Promise<void>((resolve, reject) => monitor.close((error) => (error ? reject(error) : resolve())));
     }
   } finally {
-    await closeDb(handle);
+    try {
+      await queue?.close();
+    } finally {
+      await closeDb(handle);
+    }
   }
 }
 

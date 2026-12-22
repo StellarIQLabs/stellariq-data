@@ -35,6 +35,8 @@ reference for operators and consumers.
 | `campaign_id` | `bigint` | Referenced campaign. |
 | `donor` | `text` | Donor Stellar address. |
 | `amount` | `numeric(38,0)` | Donation in the token's smallest unit. |
+| `usd_value` | `numeric` (nullable) | Donation-time native-XLM USD value when a historical quote exists. |
+| `price_source` | `text` (nullable) | Horizon provider, quote asset, aggregation timestamp and resolution. |
 | `ledger` | `integer` | Ledger containing the donation event. |
 | `tx_hash` | `text` | Transaction hash containing the event. |
 | `raised_after` | `numeric(38,0)` | Campaign total immediately after this donation. |

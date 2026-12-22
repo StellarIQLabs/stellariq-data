@@ -20,7 +20,7 @@ function parseEnvExample(text) {
 function configVariables() {
   const source = readFileSync(resolve(root, "packages/core/src/config.ts"), "utf8");
   const names = new Set();
-  for (const match of source.matchAll(/\b(?:required|optionalInt|optionalDate)\(\s*["']([A-Z0-9_]+)["']/g)) {
+  for (const match of source.matchAll(/\b(?:required|positiveInt|optionalDate)\(\s*["']([A-Z0-9_]+)["']/g)) {
     names.add(match[1]);
   }
   for (const match of source.matchAll(

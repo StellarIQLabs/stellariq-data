@@ -17,6 +17,8 @@ export interface ChainCampaign {
   raised: string;
   deadline: number;
   open: boolean;
+  title: string | null;
+  description: string | null;
 }
 
 export interface CampaignSource {
@@ -32,6 +34,8 @@ interface RawCampaign {
   raised: bigint;
   deadline: bigint;
   open: boolean;
+  title?: unknown;
+  description?: unknown;
 }
 
 export class ContractCampaignReader implements CampaignSource {
@@ -101,6 +105,8 @@ export class ContractCampaignReader implements CampaignSource {
       raised: raw.raised.toString(),
       deadline: Number(raw.deadline),
       open: raw.open,
+      title: typeof raw.title === "string" ? raw.title : null,
+      description: typeof raw.description === "string" ? raw.description : null,
     };
   }
 }

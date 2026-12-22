@@ -67,6 +67,28 @@ export class DonationStore {
     return ids.filter((id) => !known.has(id));
   }
 
+  /** Ids of campaigns still open, for the periodic re-sync against the contract. */
+  async openCampaignIds(): Promise<number[]> {
+    const rows = await this.sql.query<{ id: number }>("SELECT id FROM campaigns WHERE open");
+    return rows.map((r) => Number(r.id));
+  }
+
+  /** Fills title and description from the contract. `raised` only ever moves up. */
+  async refreshCampaign(
+    id: number,
+    fields: { title: string | null; description: string | null; raised?: string },
+  ): Promise<void> {
+    await this.sql.query(
+      `UPDATE campaigns
+       SET title = COALESCE($2, title),
+           description = COALESCE($3, description),
+           raised = GREATEST(raised, $4::numeric),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, fields.title, fields.description, fields.raised ?? null],
+    );
+  }
+
   /**
    * Applies decoded events in order, inserts `seeded` campaigns read from the
    * contract first, and saves the cursor. Pass `cursor: undefined` to apply
@@ -97,10 +119,10 @@ export class DonationStore {
         // created_ledger 0 marks a row filled from contract state because
         // its creation event was outside the RPC retention window.
         const rows = await tx.query(
-          `INSERT INTO campaigns (id, contract_id, creator, beneficiary, token, goal, raised, deadline, open, created_ledger)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0)
+          `INSERT INTO campaigns (id, contract_id, creator, beneficiary, token, goal, raised, deadline, open, created_ledger, title, description)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11)
            ON CONFLICT (id) DO NOTHING RETURNING id`,
-          [c.id, contractId, c.creator, c.beneficiary, c.token, c.goal, c.raised, c.deadline, c.open],
+          [c.id, contractId, c.creator, c.beneficiary, c.token, c.goal, c.raised, c.deadline, c.open, c.title, c.description],
         );
         stats.campaignsSeeded += rows.length;
       }
@@ -111,10 +133,10 @@ export class DonationStore {
           case "campaign_created": {
             const c = r.record;
             const rows = await tx.query(
-              `INSERT INTO campaigns (id, contract_id, creator, beneficiary, token, goal, deadline, created_ledger)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+              `INSERT INTO campaigns (id, contract_id, creator, beneficiary, token, goal, deadline, created_ledger, created_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                ON CONFLICT (id) DO NOTHING RETURNING id`,
-              [c.campaignId, contractId, c.creator, c.beneficiary, c.token, c.goal, c.deadline, c.ledger],
+              [c.campaignId, contractId, c.creator, c.beneficiary, c.token, c.goal, c.deadline, c.ledger, c.createdAt],
             );
             stats.campaignsCreated += rows.length;
             break;

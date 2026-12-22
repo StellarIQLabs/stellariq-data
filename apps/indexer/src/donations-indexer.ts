@@ -15,11 +15,18 @@ import { toRawEvent } from "./xdr.js";
 type Logger = Record<"debug" | "info" | "warn" | "error", (message: string) => void>;
 type Applicable = Exclude<DonationDecodeResult, { kind: "ignored" }>;
 
+/** How often open campaigns are re-read from the contract to catch drift. */
+export const CAMPAIGN_RESYNC_MS = 10 * 60_000;
+/** Attempts to read a new campaign's text from the contract before leaving it to the re-sync. */
+const ENRICH_ATTEMPTS = 4;
+
 export interface IndexerOptions {
   contractId: string;
   /** First ledger to read when there is no saved cursor. Defaults to the oldest ledger RPC still has. */
   startLedger?: number;
   pageSize?: number;
+  /** Base delay for retrying contract reads; doubles per attempt. Defaults to 1000 ms. */
+  retryBaseMs?: number;
   /** Injectable random source for deterministic retry jitter tests. */
   random?: () => number;
 }
@@ -109,6 +116,7 @@ export class DonationsIndexer {
       lastLedger,
     }, signal);
     signal?.throwIfAborted();
+    await this.enrichCreated(applicable, signal);
     this.metrics.eventsHandled += page.events.length;
     this.metrics.donationsInserted += stats.donationsInserted;
     this.metrics.lastLedger = lastLedger;
@@ -154,6 +162,7 @@ export class DonationsIndexer {
       const { applicable } = this.decode(inRange);
       const seeded = await this.seedMissingCampaigns(applicable);
       const stats = await this.store.applyBatch(contractId, applicable, seeded);
+      await this.enrichCreated(applicable);
       total.events += inRange.events.length;
       total.campaignsCreated += stats.campaignsCreated;
       total.donationsInserted += stats.donationsInserted;
@@ -167,11 +176,39 @@ export class DonationsIndexer {
     }
   }
 
+  /** Re-reads every open campaign from the contract, so titles and raised totals catch up with drift. */
+  async resyncOpenCampaigns(signal?: AbortSignal): Promise<number> {
+    let refreshed = 0;
+    for (const id of await this.store.openCampaignIds()) {
+      signal?.throwIfAborted();
+      try {
+        const chain = await this.campaigns.getCampaign(id, signal);
+        if (!chain) continue;
+        await this.store.refreshCampaign(id, { title: chain.title, description: chain.description, raised: chain.raised });
+        refreshed += 1;
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        this.logger.warn(`campaign ${id} re-sync failed: ${(err as Error).message}`);
+      }
+    }
+    return refreshed;
+  }
+
   /** Polls until `signal` aborts, sleeping `pollMs` once caught up and backing off on errors. */
   async run(pollMs: number, signal: AbortSignal): Promise<void> {
     let failures = 0;
+    let lastResync = 0;
     while (!signal.aborted) {
       let wait = pollMs;
+      if (Date.now() - lastResync >= CAMPAIGN_RESYNC_MS) {
+        lastResync = Date.now();
+        try {
+          await withAbort(this.resyncOpenCampaigns(signal), signal);
+        } catch (err) {
+          if (signal.aborted) return;
+          this.logger.warn(`campaign re-sync failed: ${(err as Error).message}`);
+        }
+      }
       try {
         const result = await withAbort(this.syncOnce(signal), signal);
         failures = 0;
@@ -216,6 +253,29 @@ export class DonationsIndexer {
     return { applicable, ignored, ignoredByReason };
   }
 
+  /** Fills title and description for campaigns created in this batch. Failures wait for the re-sync. */
+  private async enrichCreated(results: Applicable[], signal?: AbortSignal): Promise<void> {
+    for (const r of results) {
+      if (r.kind !== "campaign_created") continue;
+      const id = r.record.campaignId;
+      try {
+        const chain = await withRetry(
+          () => this.campaigns.getCampaign(id, signal),
+          ENRICH_ATTEMPTS,
+          this.options.retryBaseMs ?? 1000,
+          this.random,
+          signal,
+        );
+        if (chain) {
+          await this.store.refreshCampaign(id, { title: chain.title, description: chain.description });
+        }
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        this.logger.warn(`campaign ${id} text not filled yet (${(err as Error).message}); the re-sync will retry`);
+      }
+    }
+  }
+
   /** Reads campaigns referenced in this batch that have no row and no creation event in it. */
   private async seedMissingCampaigns(results: Applicable[], signal?: AbortSignal): Promise<ChainCampaign[]> {
     const created = new Set<number>();
@@ -235,6 +295,24 @@ export class DonationsIndexer {
       else this.logger.warn(`campaign ${id} is referenced by an event but not found on the contract`);
     }
     return seeded;
+  }
+}
+
+/** Runs `fn` up to `attempts` times, waiting with exponential backoff between failures. */
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  attempts: number,
+  baseMs: number,
+  random: () => number,
+  signal?: AbortSignal,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= attempts || signal?.aborted) throw err;
+      await delay(retryDelay(baseMs, attempt, random), signal);
+    }
   }
 }
 

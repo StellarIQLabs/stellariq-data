@@ -18,6 +18,8 @@ export interface CampaignCreatedRecord {
   goal: string;
   deadline: number;
   ledger: number;
+  /** Ledger close time of the creation event, when the source provides it. */
+  createdAt: string | null;
   txHash: string;
 }
 
@@ -163,6 +165,7 @@ export function decodeCampaignCreated(
     goal: positiveIntString(field(data, "goal"), "goal"),
     deadline: toNumber(field(data, "deadline"), "deadline"),
     ledger: event.ledger,
+    createdAt: event.ledgerClosedAt ?? null,
     txHash: event.txHash
   };
 }

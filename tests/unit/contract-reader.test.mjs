@@ -17,6 +17,8 @@ function campaignRetval() {
       raised: 120_0000000n,
       deadline: 1_900_000_000n,
       open: true,
+      title: "School roof",
+      description: "Replace the leaking roof",
     },
     {
       type: {
@@ -48,7 +50,17 @@ describe("ContractCampaignReader", () => {
       raised: "1200000000",
       deadline: 1_900_000_000,
       open: true,
+      title: "School roof",
+      description: "Replace the leaking roof",
     });
+  });
+
+  it("returns null text fields for campaigns without a title or description", async () => {
+    const campaign = await readerFor({ retval: nativeToScVal({
+      id: 4, creator: CREATOR, beneficiary: CHARITY, token: TOKEN, goal: 1n, raised: 0n, deadline: 1n, open: true,
+    }, { type: { id: ["symbol", "u32"], creator: ["symbol", "address"], beneficiary: ["symbol", "address"], token: ["symbol", "address"], goal: ["symbol", "i128"], raised: ["symbol", "i128"], deadline: ["symbol", "u64"], open: ["symbol", "bool"] } }).toXDR("base64") }).getCampaign(4);
+    assert.equal(campaign.title, null);
+    assert.equal(campaign.description, null);
   });
 
   it("returns null for Error(Contract, #8) campaign not found", async () => {

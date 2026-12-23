@@ -235,6 +235,17 @@ export class DonationsIndexer {
     }
   }
 
+  /** Drains full pages until caught up, then returns. Errors propagate. */
+  async runOnce(signal?: AbortSignal): Promise<SyncResult> {
+    let result: SyncResult;
+    do {
+      signal?.throwIfAborted();
+      result = await this.syncOnce(signal);
+      signal?.throwIfAborted();
+    } while (!result.caughtUp);
+    return result;
+  }
+
   /** Polls until `signal` aborts, sleeping `pollMs` once caught up and backing off on errors. */
   async run(pollMs: number, signal: AbortSignal): Promise<void> {
     let failures = 0;

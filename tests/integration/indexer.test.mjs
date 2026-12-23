@@ -619,3 +619,28 @@ describe("poll-loop cancellation", () => {
     await indexer.run(60_000, controller.signal);
   });
 });
+
+describe("one-shot catch-up", () => {
+  it("drains full pages until caught up and stops", async () => {
+    let calls = 0;
+    const indexer = new DonationsIndexer({}, {}, noCampaigns, { contractId: CONTRACT });
+    indexer.syncOnce = async () => ({ caughtUp: ++calls >= 3 });
+    const result = await indexer.runOnce();
+    assert.equal(result.caughtUp, true);
+    assert.equal(calls, 3);
+  });
+
+  it("propagates a sync failure", async () => {
+    const indexer = new DonationsIndexer({}, {}, noCampaigns, { contractId: CONTRACT });
+    indexer.syncOnce = async () => { throw new Error("rpc down"); };
+    await assert.rejects(() => indexer.runOnce(), /rpc down/);
+  });
+
+  it("does not start a sync with an already-aborted signal", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const indexer = new DonationsIndexer({}, {}, noCampaigns, { contractId: CONTRACT });
+    indexer.syncOnce = async () => assert.fail("sync should not run");
+    await assert.rejects(() => indexer.runOnce(controller.signal));
+  });
+});

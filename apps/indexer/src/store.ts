@@ -58,11 +58,12 @@ export class DonationStore {
   }
 
   /** Campaign ids from `ids` that have no row yet. */
-  async missingCampaigns(ids: number[]): Promise<number[]> {
+  async missingCampaigns(contractId: string, ids: number[]): Promise<number[]> {
     if (ids.length === 0) return [];
-    const rows = await this.sql.query<{ id: number }>("SELECT id FROM campaigns WHERE id = ANY($1::bigint[])", [
-      ids,
-    ]);
+    const rows = await this.sql.query<{ id: number }>(
+      "SELECT id FROM campaigns WHERE contract_id = $1 AND id = ANY($2::bigint[])",
+      [contractId, ids],
+    );
     const known = new Set(rows.map((r) => Number(r.id)));
     return ids.filter((id) => !known.has(id));
   }
@@ -99,7 +100,7 @@ export class DonationStore {
         const rows = await tx.query(
           `INSERT INTO campaigns (id, contract_id, creator, beneficiary, token, goal, raised, deadline, open, created_ledger)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0)
-           ON CONFLICT (id) DO NOTHING RETURNING id`,
+           ON CONFLICT (contract_id, id) DO NOTHING RETURNING id`,
           [c.id, contractId, c.creator, c.beneficiary, c.token, c.goal, c.raised, c.deadline, c.open],
         );
         stats.campaignsSeeded += rows.length;
@@ -113,7 +114,7 @@ export class DonationStore {
             const rows = await tx.query(
               `INSERT INTO campaigns (id, contract_id, creator, beneficiary, token, goal, deadline, created_ledger)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-               ON CONFLICT (id) DO NOTHING RETURNING id`,
+               ON CONFLICT (contract_id, id) DO NOTHING RETURNING id`,
               [c.campaignId, contractId, c.creator, c.beneficiary, c.token, c.goal, c.deadline, c.ledger],
             );
             stats.campaignsCreated += rows.length;
@@ -129,7 +130,10 @@ export class DonationStore {
             let price: XlmUsdPrice | null = null;
             if (this.valuation && d.ledgerClosedAt) {
               if (!tokens.has(d.campaignId)) {
-                const campaigns = await tx.query<{ token: string }>("SELECT token FROM campaigns WHERE id = $1", [d.campaignId]);
+                const campaigns = await tx.query<{ token: string }>(
+                  "SELECT token FROM campaigns WHERE contract_id = $1 AND id = $2",
+                  [contractId, d.campaignId],
+                );
                 if (campaigns[0]) tokens.set(d.campaignId, campaigns[0].token);
               }
               if (tokens.get(d.campaignId) === this.valuation.nativeTokenId) {
@@ -141,11 +145,11 @@ export class DonationStore {
             }
             signal?.throwIfAborted();
             const rows = await tx.query(
-              `INSERT INTO donations (id, receipt_id, campaign_id, donor, amount, ledger, tx_hash, raised_after, ledger_closed_at, usd_value, price_source)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $5::numeric * $10::numeric * 0.0000001, $11)
-               ON CONFLICT (id) DO NOTHING RETURNING id`,
-              [d.id, d.receiptId, d.campaignId, d.donor, d.amount, d.ledger, d.txHash, d.raisedAfter, d.ledgerClosedAt,
-                price?.usdPerXlm ?? null, price?.source ?? null],
+              `INSERT INTO donations (id, contract_id, receipt_id, campaign_id, donor, amount, ledger, tx_hash, raised_after, ledger_closed_at, usd_value, price_source)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $6::numeric * $11::numeric * 0.0000001, $12)
+               ON CONFLICT DO NOTHING RETURNING id`,
+              [d.id, contractId, d.receiptId, d.campaignId, d.donor, d.amount, d.ledger, d.txHash, d.raisedAfter,
+                d.ledgerClosedAt, price?.usdPerXlm ?? null, price?.source ?? null],
             );
             if (rows.length > 0) {
               stats.donationsInserted += 1;
@@ -165,12 +169,12 @@ export class DonationStore {
                      donor_count = donor_count + CASE
                        WHEN NOT EXISTS (
                          SELECT 1 FROM donations
-                         WHERE campaign_id = $1 AND donor = $3 AND id <> $4
+                         WHERE contract_id = $5 AND campaign_id = $1 AND donor = $3 AND id <> $4
                        ) THEN 1 ELSE 0
                      END,
                      updated_at = NOW()
-                 WHERE id = $1`,
-                [d.campaignId, d.raisedAfter, d.donor, d.id],
+                 WHERE contract_id = $5 AND id = $1`,
+                [d.campaignId, d.raisedAfter, d.donor, d.id, contractId],
               );
             }
             break;
@@ -181,8 +185,8 @@ export class DonationStore {
               `UPDATE campaigns
                SET open = FALSE, raised = GREATEST(raised, $2::numeric),
                    closed_ledger = $3, closed_at = $4, updated_at = NOW()
-               WHERE id = $1 AND open RETURNING id`,
-              [c.campaignId, c.raised, c.ledger, c.closedAt],
+               WHERE contract_id = $5 AND id = $1 AND open RETURNING id`,
+              [c.campaignId, c.raised, c.ledger, c.closedAt, contractId],
             );
             stats.campaignsClosed += rows.length;
             break;
@@ -192,8 +196,8 @@ export class DonationStore {
             await tx.query(
               `UPDATE campaigns
                SET goal_reached_at = $2, goal_reached_ledger = $3, updated_at = NOW()
-               WHERE id = $1 AND goal_reached_ledger IS NULL`,
-              [g.campaignId, g.goalReachedAt, g.ledger],
+               WHERE contract_id = $4 AND id = $1 AND goal_reached_ledger IS NULL`,
+              [g.campaignId, g.goalReachedAt, g.ledger, contractId],
             );
             break;
           }

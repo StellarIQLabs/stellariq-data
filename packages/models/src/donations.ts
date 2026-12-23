@@ -1,11 +1,11 @@
 // StellarIQ Give tables: campaigns and the donation receipts indexed from the
 // donations contract. Amounts are stored in stroops (7 decimals) as numerics.
-import { pgTable, text, numeric, integer, bigint, boolean, timestamp, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, numeric, integer, bigint, boolean, timestamp, primaryKey, foreignKey } from "drizzle-orm/pg-core";
 
 export type TokenEventAction = "allowed" | "disallowed";
 
 export const campaigns = pgTable("campaigns", {
-  id: bigint("id", { mode: "number" }).primaryKey(),
+  id: bigint("id", { mode: "number" }).notNull(),
   contractId: text("contract_id").notNull(),
   creator: text("creator").notNull(),
   beneficiary: text("beneficiary").notNull(),
@@ -22,7 +22,7 @@ export const campaigns = pgTable("campaigns", {
   goalReachedAt: timestamp("goal_reached_at", { withTimezone: true }),
   goalReachedLedger: integer("goal_reached_ledger"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [primaryKey({ columns: [table.contractId, table.id] })]);
 
 export const tokenEvents = pgTable(
   "token_events",
@@ -37,6 +37,7 @@ export const tokenEvents = pgTable(
 
 export const donations = pgTable("donations", {
   id: text("id").primaryKey(),
+  contractId: text("contract_id").notNull(),
   receiptId: bigint("receipt_id", { mode: "bigint" }).notNull(),
   campaignId: bigint("campaign_id", { mode: "number" }).notNull(),
   donor: text("donor").notNull(),
@@ -48,7 +49,9 @@ export const donations = pgTable("donations", {
   raisedAfter: numeric("raised_after", { precision: 38, scale: 0 }),
   ledgerClosedAt: timestamp("ledger_closed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  foreignKey({ columns: [table.contractId, table.campaignId], foreignColumns: [campaigns.contractId, campaigns.id] }),
+]);
 
 export const indexerState = pgTable("indexer_state", {
   contractId: text("contract_id").primaryKey(),

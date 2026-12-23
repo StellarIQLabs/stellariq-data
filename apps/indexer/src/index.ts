@@ -45,20 +45,22 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
     } : undefined);
     let startLedger = config.indexerStartLedger;
     if (startLedger === undefined && config.indexerStartDate !== undefined) {
-      const saved = await store.getCursor(config.donationsContractId);
-      if (!saved?.cursor) {
+      const needsDate = (await Promise.all(config.donationsContractIds.map((id) => store.getCursor(id)))).some((c) => !c?.cursor);
+      if (needsDate) {
         startLedger = await rpc.ledgerAtOrAfter(config.indexerStartDate);
         logger.info(
           `resolved INDEXER_START_DATE=${config.indexerStartDate.toISOString()} to ledger ${startLedger}`,
         );
       }
     }
-    const campaignReader = new ContractCampaignReader(rpc, config.donationsContractId, config.networkPassphrase);
+    const campaignReaders = new Map(
+      config.donationsContractIds.map((id) => [id, new ContractCampaignReader(rpc, id, config.networkPassphrase)]),
+    );
     const indexer = new DonationsIndexer(
       rpc,
       store,
-      campaignReader,
-      { contractId: config.donationsContractId, ...(startLedger !== undefined ? { startLedger } : {}) },
+      (contractId) => campaignReaders.get(contractId) ?? new ContractCampaignReader(rpc, contractId, config.networkPassphrase),
+      { contractIds: config.donationsContractIds, ...(startLedger !== undefined ? { startLedger } : {}) },
       logger,
     );
     const monitor = createMonitoringServer(
@@ -73,15 +75,23 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
         resolve();
       });
     });
-    logger.info(`following donations contract ${config.donationsContractId}`);
-    const stopConsistency = scheduleCampaignConsistency(
-      { sql, source: campaignReader, contractId: config.donationsContractId, queue, logger },
-      signal,
+    logger.info(`following donations contract(s) ${config.donationsContractIds.join(", ")}`);
+    const stopConsistencyChecks = config.donationsContractIds.map((contractId) =>
+      scheduleCampaignConsistency(
+        {
+          sql,
+          source: campaignReaders.get(contractId) ?? new ContractCampaignReader(rpc, contractId, config.networkPassphrase),
+          contractId,
+          queue,
+          logger,
+        },
+        signal,
+      ),
     );
     try {
       await indexer.run(config.indexerPollMs, signal);
     } finally {
-      stopConsistency();
+      for (const stop of stopConsistencyChecks) stop();
       await new Promise<void>((resolve, reject) => monitor.close((error) => (error ? reject(error) : resolve())));
     }
   } finally {

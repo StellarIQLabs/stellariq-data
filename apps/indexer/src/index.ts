@@ -1,7 +1,7 @@
 import { Asset } from "@stellar/stellar-base";
 import { xlmUsdPriceAt } from "../../../packages/prices/src/index.js";
 // @stellariq/indexer entrypoint: applies migrations, then follows the
-// donations contract until SIGINT or SIGTERM.
+// donations contract until SIGINT or SIGTERM, or catches up once with --once.
 import { getConfig } from "../../../packages/core/src/config.js";
 import { createLogger } from "../../../packages/core/src/logger.js";
 import { createQueue, type JobQueue } from "../../../packages/core/src/queue.js";
@@ -17,7 +17,10 @@ import { createMonitoringServer, DEFAULT_HEALTH_MAX_SYNC_AGE_SECONDS } from "./m
 
 export const SERVICE_NAME = "indexer";
 
-export async function runIndexer(signal: AbortSignal): Promise<void> {
+export async function runIndexer(
+  signal: AbortSignal,
+  once = process.argv.slice(2).includes("--once"),
+): Promise<void> {
   const config = getConfig();
   const logger = createLogger(SERVICE_NAME, config.logLevel);
   const handle = createDb(config.databaseUrl);
@@ -63,6 +66,12 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
       { contractIds: config.donationsContractIds, ...(startLedger !== undefined ? { startLedger } : {}) },
       logger,
     );
+    if (once) {
+      logger.info(`catching up donations contract(s) ${config.donationsContractIds.join(", ")}`);
+      await indexer.runOnce(signal);
+      logger.info("caught up; exiting");
+      return;
+    }
     const monitor = createMonitoringServer(
       indexer,
       rpc,
@@ -82,7 +91,7 @@ export async function runIndexer(signal: AbortSignal): Promise<void> {
           sql,
           source: campaignReaders.get(contractId) ?? new ContractCampaignReader(rpc, contractId, config.networkPassphrase),
           contractId,
-          queue,
+          ...(queue ? { queue } : {}),
           logger,
         },
         signal,
@@ -107,5 +116,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const controller = new AbortController();
   process.once("SIGINT", () => controller.abort());
   process.once("SIGTERM", () => controller.abort());
-  await runIndexer(controller.signal);
+  try {
+    await runIndexer(controller.signal);
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  }
 }

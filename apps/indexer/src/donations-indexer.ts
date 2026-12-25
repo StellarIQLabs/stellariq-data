@@ -16,7 +16,8 @@ type Logger = Record<"debug" | "info" | "warn" | "error", (message: string) => v
 type Applicable = Exclude<DonationDecodeResult, { kind: "ignored" }>;
 
 export interface IndexerOptions {
-  contractId: string;
+  contractId?: string;
+  contractIds?: string[];
   /** First ledger to read when there is no saved cursor. Defaults to the oldest ledger RPC still has. */
   startLedger?: number;
   pageSize?: number;
@@ -39,12 +40,22 @@ export interface SyncResult extends ApplyStats {
   lastLedger: number;
   /** True when the page was not full, so there is nothing more to read right now. */
   caughtUp: boolean;
+  byContract: Record<string, ContractSyncResult>;
+}
+
+export interface ContractSyncResult extends ApplyStats {
+  contractId: string;
+  events: number;
+  ignored: number;
+  ignoredByReason: Partial<Record<IgnoreReasonCode, number>>;
+  lastLedger: number;
+  caughtUp: boolean;
 }
 
 const quietLogger: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
 export class DonationsIndexer {
-  private readonly decoder: DonationsDecoder;
+  private readonly decoders = new Map<string, DonationsDecoder>();
   private readonly pageSize: number;
   private readonly random: () => number;
   private readonly metrics: IndexerMetrics = {
@@ -58,11 +69,13 @@ export class DonationsIndexer {
   constructor(
     private readonly rpc: Pick<StellarRpcClient, "getEvents" | "getHealth">,
     private readonly store: DonationStore,
-    private readonly campaigns: CampaignSource,
+    private readonly campaigns: CampaignSource | ((contractId: string) => CampaignSource),
     private readonly options: IndexerOptions,
     private readonly logger: Logger = quietLogger,
   ) {
-    this.decoder = new DonationsDecoder(options.contractId);
+    for (const contractId of this.contractIds()) {
+      this.decoders.set(contractId, new DonationsDecoder(contractId));
+    }
     this.pageSize = options.pageSize ?? 100;
     this.random = options.random ?? Math.random;
   }
@@ -71,10 +84,67 @@ export class DonationsIndexer {
     return { ...this.metrics };
   }
 
+  private contractIds(): string[] {
+    const ids = this.options.contractIds?.length
+      ? this.options.contractIds
+      : this.options.contractId
+        ? [this.options.contractId]
+        : [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const id of ids) {
+      const trimmed = id.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+    if (out.length === 0) throw new Error("at least one contract id is required");
+    return out;
+  }
+
+  private campaignSource(contractId: string): CampaignSource {
+    return typeof this.campaigns === "function" ? this.campaigns(contractId) : this.campaigns;
+  }
+
   /** Reads one page of events after the saved cursor and stores it. */
   async syncOnce(signal?: AbortSignal): Promise<SyncResult> {
     signal?.throwIfAborted();
-    const { contractId } = this.options;
+    const byContract: Record<string, ContractSyncResult> = {};
+    const total: SyncResult = {
+      campaignsCreated: 0,
+      donationsInserted: 0,
+      donationsSkipped: 0,
+      campaignsClosed: 0,
+      campaignsSeeded: 0,
+      events: 0,
+      ignored: 0,
+      ignoredByReason: {},
+      lastLedger: this.metrics.lastLedger,
+      caughtUp: true,
+      byContract,
+    };
+    for (const contractId of this.contractIds()) {
+      const result = await this.syncContractOnce(contractId, signal);
+      byContract[contractId] = result;
+      total.campaignsCreated += result.campaignsCreated;
+      total.donationsInserted += result.donationsInserted;
+      total.donationsSkipped += result.donationsSkipped;
+      total.campaignsClosed += result.campaignsClosed;
+      total.campaignsSeeded += result.campaignsSeeded;
+      total.events += result.events;
+      total.ignored += result.ignored;
+      for (const [code, count] of Object.entries(result.ignoredByReason)) {
+        const key = code as IgnoreReasonCode;
+        total.ignoredByReason[key] = (total.ignoredByReason[key] ?? 0) + (count ?? 0);
+      }
+      total.lastLedger = Math.max(total.lastLedger, result.lastLedger);
+      total.caughtUp = total.caughtUp && result.caughtUp;
+    }
+    this.metrics.lastSyncAt = Date.now();
+    return total;
+  }
+
+  private async syncContractOnce(contractId: string, signal?: AbortSignal): Promise<ContractSyncResult> {
     const saved = await this.store.getCursor(contractId);
     signal?.throwIfAborted();
     let page: EventsPage;
@@ -87,13 +157,13 @@ export class DonationsIndexer {
         // down too long). Restart from the oldest ledger RPC still has and
         // say so: events in between are lost to this source.
         const { oldestLedger } = await this.rpc.getHealth(signal);
-        this.logger.warn(`cursor rejected (${err.message}); restarting at ledger ${oldestLedger}, possible gap`);
+        this.logger.warn(`[${contractId}] cursor rejected (${err.message}); restarting at ledger ${oldestLedger}, possible gap`);
         page = await this.rpc.getEvents({ contractId, startLedger: oldestLedger, limit: this.pageSize }, signal);
       }
     } else {
       const { oldestLedger } = await this.rpc.getHealth(signal);
       const startLedger = Math.max(this.options.startLedger ?? oldestLedger, oldestLedger);
-      this.logger.info(`no saved cursor; starting at ledger ${startLedger}`);
+      this.logger.info(`[${contractId}] no saved cursor; starting at ledger ${startLedger}`);
       page = await this.rpc.getEvents({ contractId, startLedger, limit: this.pageSize }, signal);
     }
 
@@ -101,8 +171,8 @@ export class DonationsIndexer {
     const full = page.events.length >= this.pageSize;
     const lastEventLedger = page.events.reduce((max, e) => Math.max(max, e.ledger), 0);
     const lastLedger = full ? lastEventLedger : Math.max(page.latestLedger, lastEventLedger);
-    const { applicable, ignored, ignoredByReason } = this.decode(page);
-    const seeded = await this.seedMissingCampaigns(applicable, signal);
+    const { applicable, ignored, ignoredByReason } = this.decode(contractId, page);
+    const seeded = await this.seedMissingCampaigns(contractId, applicable, signal);
     signal?.throwIfAborted();
     const stats = await this.store.applyBatch(contractId, applicable, seeded, {
       cursor: page.cursor || saved?.cursor || null,
@@ -111,11 +181,10 @@ export class DonationsIndexer {
     signal?.throwIfAborted();
     this.metrics.eventsHandled += page.events.length;
     this.metrics.donationsInserted += stats.donationsInserted;
-    this.metrics.lastLedger = lastLedger;
-    this.metrics.lastSyncAt = Date.now();
+    this.metrics.lastLedger = Math.max(this.metrics.lastLedger, lastLedger);
     if (page.events.length > 0) {
       this.logger.info(
-        `ledger ${lastLedger}: ${page.events.length} events, ${stats.donationsInserted} new donations, ` +
+        `[${contractId}] ledger ${lastLedger}: ${page.events.length} events, ${stats.donationsInserted} new donations, ` +
           `${stats.campaignsCreated} new campaigns, ${stats.campaignsSeeded} filled from contract state`,
       );
     }
@@ -124,17 +193,16 @@ export class DonationsIndexer {
     );
     if (notableIgnored.length > 0) {
       const summary = notableIgnored.map(([code, count]) => `${code}=${count}`).join(", ");
-      this.logger.info(`ledger ${lastLedger}: ignored events (${summary})`);
+      this.logger.info(`[${contractId}] ledger ${lastLedger}: ignored events (${summary})`);
     }
-    return { ...stats, events: page.events.length, ignored, ignoredByReason, lastLedger, caughtUp: !full };
+    return { contractId, ...stats, events: page.events.length, ignored, ignoredByReason, lastLedger, caughtUp: !full };
   }
 
   /**
    * Re-reads `fromLedger..toLedger` (inclusive) and stores anything missing.
    * The saved cursor is not touched, so this is safe while the indexer runs.
    */
-  async backfill(fromLedger: number, toLedger: number): Promise<ApplyStats & { events: number }> {
-    const { contractId } = this.options;
+  async backfill(fromLedger: number, toLedger: number, contractId = this.contractIds()[0]): Promise<ApplyStats & { events: number }> {
     const total: ApplyStats & { events: number } = {
       campaignsCreated: 0,
       donationsInserted: 0,
@@ -151,8 +219,8 @@ export class DonationsIndexer {
     });
     for (;;) {
       const inRange = { ...page, events: page.events.filter((e) => e.ledger <= toLedger) };
-      const { applicable } = this.decode(inRange);
-      const seeded = await this.seedMissingCampaigns(applicable);
+      const { applicable } = this.decode(contractId, inRange);
+      const seeded = await this.seedMissingCampaigns(contractId, applicable);
       const stats = await this.store.applyBatch(contractId, applicable, seeded);
       total.events += inRange.events.length;
       total.campaignsCreated += stats.campaignsCreated;
@@ -195,20 +263,22 @@ export class DonationsIndexer {
     }
   }
 
-  private decode(page: EventsPage): {
+  private decode(contractId: string, page: EventsPage): {
     applicable: Applicable[];
     ignored: number;
     ignoredByReason: Partial<Record<IgnoreReasonCode, number>>;
   } {
+    const decoder = this.decoders.get(contractId) ?? new DonationsDecoder(contractId);
+    this.decoders.set(contractId, decoder);
     const applicable: Applicable[] = [];
     const ignoredByReason: Partial<Record<IgnoreReasonCode, number>> = {};
     let ignored = 0;
     for (const event of page.events) {
-      const result = this.decoder.decode(toRawEvent(event));
+      const result = decoder.decode(toRawEvent(event));
       if (result.kind === "ignored") {
         ignored += 1;
         ignoredByReason[result.reasonCode] = (ignoredByReason[result.reasonCode] ?? 0) + 1;
-        this.logger.debug(`ignored event ${event.id}: ${result.reason}`);
+        this.logger.debug(`[${contractId}] ignored event ${event.id}: ${result.reason}`);
       } else {
         applicable.push(result);
       }
@@ -217,7 +287,11 @@ export class DonationsIndexer {
   }
 
   /** Reads campaigns referenced in this batch that have no row and no creation event in it. */
-  private async seedMissingCampaigns(results: Applicable[], signal?: AbortSignal): Promise<ChainCampaign[]> {
+  private async seedMissingCampaigns(
+    contractId: string,
+    results: Applicable[],
+    signal?: AbortSignal,
+  ): Promise<ChainCampaign[]> {
     const created = new Set<number>();
     const referenced = new Set<number>();
     for (const r of results) {
@@ -226,13 +300,14 @@ export class DonationsIndexer {
       if (r.kind === "campaign_created") created.add(r.record.campaignId);
       else if (!created.has(r.record.campaignId)) referenced.add(r.record.campaignId);
     }
-    const missing = await this.store.missingCampaigns(this.options.contractId, [...referenced]);
+    const missing = await this.store.missingCampaigns(contractId, [...referenced]);
     const seeded: ChainCampaign[] = [];
+    const source = this.campaignSource(contractId);
     for (const id of missing) {
       signal?.throwIfAborted();
-      const campaign = await this.campaigns.getCampaign(id, signal);
+      const campaign = await source.getCampaign(id, signal);
       if (campaign) seeded.push(campaign);
-      else this.logger.warn(`campaign ${id} is referenced by an event but not found on the contract`);
+      else this.logger.warn(`[${contractId}] campaign ${id} is referenced by an event but not found on the contract`);
     }
     return seeded;
   }

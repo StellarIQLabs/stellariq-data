@@ -42,6 +42,7 @@ describe("getConfig", () => {
       priceQuoteAsset: undefined,
       networkPassphrase: "Test SDF Network ; September 2015",
       donationsContractId: "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX",
+      donationsContractIds: ["CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX"],
       indexerStartLedger: undefined,
       indexerStartDate: undefined,
       indexerPollMs: 5000,

@@ -14,6 +14,8 @@ export interface DataLayerConfig {
   networkPassphrase: string;
   /** Donations contract the indexer follows. */
   donationsContractId: string;
+  /** Donations contracts the indexer follows. */
+  donationsContractIds: string[];
   /** First ledger to read when the indexer has no saved cursor. */
   indexerStartLedger: number | undefined;
   /** Alternative to indexerStartLedger: resolve the first ledger at or after this ISO date. */
@@ -73,6 +75,16 @@ export function getConfig(): DataLayerConfig {
       throw new Error("PRICE_QUOTE_ASSET must be a credit asset in CODE:ISSUER form");
     }
   }
+  const donationsContractIds = required(
+    "DONATIONS_CONTRACT_ID",
+    "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX",
+  )
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+  if (donationsContractIds.length === 0) {
+    throw new Error("DONATIONS_CONTRACT_ID must include at least one contract id");
+  }
   return {
     databaseUrl: required("DATABASE_URL", "postgres://stellariq:stellariq@localhost:5432/stellariq"),
     redisUrl: required("REDIS_URL", "redis://localhost:6379"),
@@ -81,10 +93,8 @@ export function getConfig(): DataLayerConfig {
     horizonUrl: required("HORIZON_URL", "https://horizon-testnet.stellar.org"),
     priceQuoteAsset,
     networkPassphrase: required("NETWORK_PASSPHRASE", "Test SDF Network ; September 2015"),
-    donationsContractId: required(
-      "DONATIONS_CONTRACT_ID",
-      "CBCHKIDRFJ4KO2DGJEP75NJPYN65YVD6QOVVHC5IU7PRTHGHW75OF2KX",
-    ),
+    donationsContractId: donationsContractIds.join(","),
+    donationsContractIds,
     indexerStartLedger,
     indexerStartDate,
     indexerPollMs: positiveInt("INDEXER_POLL_MS", 5000, 1000, 2_147_483_647),

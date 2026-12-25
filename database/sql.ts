@@ -38,3 +38,59 @@ function runnerClient(runner: UnsafeRunner, begin?: Sql["begin"]): SqlClient {
 export function fromPostgresJs(sql: Sql): SqlClient {
   return runnerClient(sql, sql.begin.bind(sql));
 }
+
+export const ADVISORY_LOCK_NAMESPACE = "stellariq-indexer:";
+
+export function advisoryLockKey(contractId: string): string {
+  return `${ADVISORY_LOCK_NAMESPACE}${contractId}`;
+}
+
+export class ContractLockError extends Error {
+  constructor(readonly contractId: string) {
+    super(`another indexer is already running for contract ${contractId}; exiting`);
+    this.name = "ContractLockError";
+  }
+}
+
+export async function tryAcquireContractLock(sql: SqlClient, contractId: string): Promise<boolean> {
+  const rows = await sql.query<{ locked: boolean }>(
+    "SELECT pg_try_advisory_lock(hashtext($1)) AS locked",
+    [advisoryLockKey(contractId)],
+  );
+  return rows[0]?.locked === true;
+}
+
+export async function releaseContractLock(sql: SqlClient, contractId: string): Promise<void> {
+  await sql.query("SELECT pg_advisory_unlock(hashtext($1))", [advisoryLockKey(contractId)]);
+}
+
+export async function acquireContractLocks(
+  sql: SqlClient,
+  contractIds: string[],
+): Promise<() => Promise<void>> {
+  const acquired: string[] = [];
+  const release = async (): Promise<void> => {
+    let firstError: Error | undefined;
+    while (acquired.length > 0) {
+      const contractId = acquired.pop() as string;
+      try {
+        await releaseContractLock(sql, contractId);
+      } catch (error) {
+        firstError ??= error instanceof Error ? error : new Error(`failed to release lock for ${contractId}`);
+      }
+    }
+    if (firstError) throw firstError;
+  };
+  try {
+    for (const contractId of contractIds) {
+      if (!(await tryAcquireContractLock(sql, contractId))) {
+        throw new ContractLockError(contractId);
+      }
+      acquired.push(contractId);
+    }
+  } catch (error) {
+    await release();
+    throw error;
+  }
+  return release;
+}

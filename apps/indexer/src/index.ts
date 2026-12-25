@@ -7,7 +7,7 @@ import { createLogger } from "../../../packages/core/src/logger.js";
 import { createQueue, type JobQueue } from "../../../packages/core/src/queue.js";
 import { createDb, closeDb } from "../../../database/client.js";
 import { runMigrations } from "../../../database/migrate.js";
-import { fromPostgresJs } from "../../../database/sql.js";
+import { acquireContractLocks, fromPostgresJs } from "../../../database/sql.js";
 import { ContractCampaignReader } from "./contract-reader.js";
 import { DonationsIndexer } from "./donations-indexer.js";
 import { StellarRpcClient } from "./rpc.js";
@@ -25,7 +25,11 @@ export async function runIndexer(
   const logger = createLogger(SERVICE_NAME, config.logLevel);
   const handle = createDb(config.databaseUrl);
   let queue: JobQueue | undefined;
+  let lockConnection: Awaited<ReturnType<typeof handle.client.reserve>> | undefined;
+  let releaseLocks: (() => Promise<void>) | undefined;
   try {
+    lockConnection = await handle.client.reserve();
+    releaseLocks = await acquireContractLocks(fromPostgresJs(lockConnection), config.donationsContractIds);
     const sql = fromPostgresJs(handle.client);
     const applied = await runMigrations(sql);
     if (applied.length) logger.info(`applied migrations ${applied.join(", ")}`);
@@ -105,9 +109,16 @@ export async function runIndexer(
     }
   } finally {
     try {
-      await queue?.close();
+      await releaseLocks?.();
+    } catch (error) {
+      logger.warn(`failed to release indexer lock: ${(error as Error).message}`);
     } finally {
-      await closeDb(handle);
+      lockConnection?.release();
+      try {
+        await queue?.close();
+      } finally {
+        await closeDb(handle);
+      }
     }
   }
 }

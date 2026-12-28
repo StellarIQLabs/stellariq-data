@@ -27,12 +27,12 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite": "0.6.4",
     "@types/node": "^22.20.8",
     "eslint": "^10.17.0",
     "husky": "9.1.7",
     "lint-staged": "16.4.0",
-    "typescript-eslint": "^8.56.0",
+    "typescript-eslint": "^8.77.0",
     "prettier": "^3.10.3",
     "typescript": "^5.9.3"
   },
